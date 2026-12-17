@@ -11,7 +11,7 @@ data class Day(val date: LocalDate, val zone: ZoneId) {
     val start: Instant = date.atStartOfDay(zone).toInstant()
     val end: Instant = date.plusDays(1).atStartOfDay(zone).toInstant()
     val key = date.toString()
-    fun current() = zone == ZoneId.systemDefault() && date == LocalDate.now(zone)
+    fun current() = date == LocalDate.now(zone)
 
     // Samsung TOTAL only accepts wall time. A repeated clock hour is ambiguous.
     fun checkClock() {
@@ -20,7 +20,7 @@ data class Day(val date: LocalDate, val zone: ZoneId) {
             "今天有时区偏移变化，三星本地小时无法安全区分。已暂停今日写入。")
     }
     companion object {
-        fun today(): Day = ZoneId.systemDefault().let { Day(LocalDate.now(it), it) }
+        fun today(): Day = SHANGHAI.let { Day(LocalDate.now(it), it) }
     }
 }
 

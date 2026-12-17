@@ -3,7 +3,9 @@ package com.personal.healthbridge
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
-import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.*
+import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -36,7 +38,10 @@ class Connect(private val context: Context, private val ledger: Ledger) {
 
     private suspend fun saved(day: Day): List<Entry> {
         val rows = ledger.find(day.key, day.start.toEpochMilli(), day.end.toEpochMilli())
-        ensure(rows.all { it.zone == day.zone.id && it.day == day.key },
+        ensure(rows.all { row ->
+            val prior = Day(day.date, java.time.ZoneId.of(row.zone))
+            row.day == day.key && day.start == prior.start && day.end == prior.end
+        },
             "ZONE_CHANGED", "之前的同步使用了不同时区。为防止重复，请恢复原时区后再试。")
         return rows.map { it.entry() }
     }
@@ -53,6 +58,7 @@ class Connect(private val context: Context, private val ledger: Ledger) {
                 pageToken = token
             ))
             for (r in result.records) {
+                if (r.endTime <= day.start || r.startTime >= day.end) continue
                 val slot = Slot(r.startTime, r.endTime, r.count)
                 ensure(r.metadata.dataOrigin.packageName == context.packageName &&
                     r.metadata.clientRecordId == slot.id && slot.start >= day.start && slot.end <= day.end &&
@@ -66,10 +72,7 @@ class Connect(private val context: Context, private val ledger: Ledger) {
         return records
     }
 
-    suspend fun sync(samsung: Samsung, onRead: (Snapshot) -> Unit): Plan = gate.withLock {
-        val snapshot = samsung.today()
-        onRead(snapshot)
-        ensure(granted().containsAll(permissions), "HC_DENIED", "需要 Health Connect 步数读写权限才能同步并回读。")
+    suspend fun syncSteps(snapshot: Snapshot): Plan = gate.withLock {
         val day = snapshot.day
         val local = saved(day)
         val p = plan(snapshot, own(day), local)
@@ -80,7 +83,7 @@ class Connect(private val context: Context, private val ledger: Ledger) {
                 metadata = Metadata.unknownRecordingMethod(clientRecordId = s.id, clientRecordVersion = version)
             )
         }
-        ensure(day.current(), "CLOCK_CHANGED", "日期或时区已变化，请重试。")
+        ensure(day.start <= Instant.now(), "CLOCK_CHANGED", "系统时间异常，请重试。")
         if (records.isNotEmpty()) client.insertRecords(records)
         val actual = own(day)
         verify(p.expected, actual)
@@ -99,10 +102,74 @@ class Connect(private val context: Context, private val ledger: Ledger) {
         verify(previous, own(day))
     }
 
-    suspend fun clear() = gate.withLock {
-        ensure(write in granted(), "HC_WRITE", "清除健康桥记录需要 Health Connect 步数写入权限。")
-        // The time-range delete contract is scoped to the calling package only.
-        client.deleteRecords(StepsRecord::class, TimeRangeFilter.between(Instant.EPOCH, Instant.now().plusSeconds(1)))
-        ledger.reset()
+    fun supports(feature: Int) = client.features.getFeatureStatus(feature) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+
+    fun requested(selected: Collection<Metric>, background: Boolean): Set<String> {
+        requireProvider()
+        val ask = selected.flatMap { it.access }.toMutableSet()
+        if (background && supports(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND))
+            ask += HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
+        if (supports(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY))
+            ask += HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+        return ask
+    }
+
+    private suspend fun readWindow(type: Metric, window: Window): List<Record> {
+        val origin = if (type.scale) emptySet() else setOf(DataOrigin(context.packageName))
+        val result = mutableListOf<Record>()
+        var next: String? = null
+        do {
+            val response = client.readRecords(ReadRecordsRequest(
+                recordType = type.target, timeRangeFilter = TimeRangeFilter.between(window.start, window.end),
+                dataOriginFilter = origin, pageSize = 250, pageToken = next))
+            result.addAll(response.records)
+            next = response.pageToken
+        } while (!next.isNullOrBlank())
+        return result
+    }
+
+    suspend fun transfer(type: Metric, window: Window, items: List<Candidate>, stats: Totals) {
+        if (items.isEmpty() && !type.scale) return
+        val before = readWindow(type, window)
+        val (mine, other) = before.partition { it.metadata.dataOrigin.packageName == context.packageName }
+        val existing = mine.mapNotNull { r -> r.metadata.clientRecordId?.let { it to r } }.toMap()
+        ensure(existing.size == mine.size, "HC_ID", "本应用的旧记录缺少唯一标识，已暂停写入。")
+        val (changes, expected, remove, skipped) = planRecords(type.name, items, existing, other, System.currentTimeMillis())
+        stats.skipped += skipped
+        if (changes.isEmpty() && remove.isEmpty()) return
+        for (batch in changes.values.chunked(if (type == Metric.HEART) 8 else 100)) {
+            client.insertRecords(batch)
+            stats.written += batch.size
+        }
+        for (ids in remove.chunked(100)) {
+            client.deleteRecords(type.target, emptyList(), ids)
+            stats.removed += ids.size
+        }
+        val after = readWindow(type, window)
+        val returned = after.filter { it.metadata.dataOrigin.packageName == context.packageName }
+            .groupBy { it.metadata.clientRecordId }
+        for ((id, entry) in expected) {
+            val row = returned[id]?.singleOrNull()
+            ensure(row != null && row.metadata.clientRecordVersion == entry.metadata.clientRecordVersion &&
+                sameContent(row, entry), "HC_VERIFY", "写后回读不一致，可能存在部分写入，请补同步。")
+        }
+        ensure(remove.none { it in returned }, "HC_DUPLICATE", "本应用的重复体成分记录仍存在，请重试。")
+    }
+
+    suspend fun matchingHeartPoints(window: Window, items: List<Candidate>): Int {
+        val sessions = items.map { it.record(0) as ExerciseSessionRecord }
+        if (sessions.isEmpty()) return 0
+        val start = minOf(window.start, sessions.minOf { it.startTime })
+        val end = maxOf(window.end, sessions.maxOf { it.endTime })
+        val records = readWindow(Metric.HEART, Window(start, end)).filterIsInstance<HeartRateRecord>()
+        return linkedSamples(sessions, records)
+    }
+
+    suspend fun clear(type: Metric) = gate.withLock {
+        ensure(HealthPermission.getWritePermission(type.target) in granted(), "HC_WRITE", "请先授予写入权限。")
+        // Health Connect scopes time-range deletion to the calling application.
+        client.deleteRecords(type.target, TimeRangeFilter.between(Instant.EPOCH, Instant.now().plusSeconds(1)))
+        if (type == Metric.STEPS) ledger.reset()
+        ledger.forget(type.name)
     }
 }

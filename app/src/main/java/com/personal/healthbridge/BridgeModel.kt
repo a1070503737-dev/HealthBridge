@@ -5,181 +5,170 @@ import android.app.Application
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.health.connect.client.permission.HealthPermission
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import java.time.Instant
 
 data class State(
-    val busy: Boolean = false, val title: String = "准备检测", val detail: String = "",
-    val code: String = "", val installed: String = "未检测", val version: String = "—",
-    val sdk: String = "未检测", val shRead: Boolean? = null, val hc: String = "未检测",
-    val hcRead: Boolean? = null, val hcWrite: Boolean? = null,
-    val snapshot: Snapshot? = null, val checked: Long? = null, val written: Long? = null,
-    val syncResult: String = "尚未执行"
+    val busy: Boolean = false, val title: String = "正在检测", val detail: String = "",
+    val version: String = "待检测", val sdk: String = "待检测", val hc: String = "待检测",
+    val shRead: Set<Metric> = emptySet(), val hcAccess: Set<Metric> = emptySet(),
+    val background: Boolean = false, val selected: List<Metric> = emptyList(),
+    val auto: Boolean = false, val minutes: Int = 60,
+    val source: Long? = null, val checked: Long? = null
 )
 
 class BridgeModel(private val app: Application) : AndroidViewModel(app) {
-    private val samsung = Samsung(app)
-    private val db = BridgeDatabase.get(app).ledger()
-    private val connect = Connect(app, db)
-    private val mutable = MutableStateFlow(State())
+    private val engine = SyncEngine(app)
+    private val db = engine.ledger
+    private val options = Options(app)
+    private val mutable = MutableStateFlow(State(selected = options.selected(), auto = options.auto, minutes = options.minutes))
     val state = mutable.asStateFlow()
-    val last = db.lastVerified().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val statuses = db.statuses().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val events = db.events().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    private var displayedDay = Day.today()
+    private var date = Day.today()
     init { detect() }
 
     fun checkDate() {
-        if (!displayedDay.current() && !state.value.busy) {
-            displayedDay = Day.today()
-            mutable.update { it.copy(snapshot = null, checked = null, written = null, syncResult = "尚未执行") }
-            detect()
+        if (!date.current()) {
+            date = Day.today()
+            mutable.update { it.copy(source = null, checked = null) }
         }
     }
 
-    private fun action(name: String, body: suspend () -> String) {
+    private fun action(name: String, block: suspend () -> String) {
         if (state.value.busy) return
-        mutable.update { it.copy(busy = true, title = name, detail = "", code = "") }
+        mutable.update { it.copy(busy = true, title = name, detail = "") }
         viewModelScope.launch {
             try {
-                val message = if (name == "三星授权") body() else {
-                    withTimeoutOrNull(60_000) { body() }
-                        ?: throw Problem("TIMEOUT", "等待超过一分钟，请检查两端状态。若已提交写入，请重新同步核验。")
-                }
+                val message = block()
                 mutable.update { it.copy(title = message) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val problem = if (Build.VERSION.SDK_INT >= 34 && e is android.health.connect.HealthConnectException)
-                    Problem("HC_${e.errorCode}", "${e.message.orEmpty()}\n请检查系统健康连接服务和读写权限。")
-                else e.problem()
-                mutable.update { old ->
-                    old.copy(title = "$name · 未完成", detail = problem.help, code = problem.code,
-                        syncResult = if (name == "单次同步") "未通过核验 · ${problem.code}" else old.syncResult)
-                }
-            } finally {
-                val code = state.value.code.ifEmpty { "OK" }
-                mutable.update { it.copy(busy = false) }
-                try {
-                    db.add(Event(action = name, code = code))
-                    db.trim()
-                } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { mutable.update { it.copy(detail = it.detail + "\n本地诊断记录保存失败。") } }
-            }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                val p = e.problem()
+                mutable.update { it.copy(title = "$name · ${p.code}", detail = p.help) }
+                db.add(Event(action = name, code = p.code))
+                db.trim()
+            } finally { mutable.update { it.copy(busy = false) } }
         }
     }
 
     @Suppress("DEPRECATION")
-    private fun inspectPackage() {
-        val info = try { app.packageManager.getPackageInfo("com.sec.android.app.shealth", 0) }
-        catch (_: PackageManager.NameNotFoundException) { null }
-        mutable.update { it.copy(installed = when {
-            info == null -> "未发现"
-            info.applicationInfo?.enabled == false -> "已停用"
-            else -> "已安装"
-        }, version = info?.versionName ?: "—") }
-    }
-
-    private suspend fun inspectSamsung() {
-        inspectPackage()
-        mutable.update { it.copy(shRead = null, sdk = "查询中") }
+    private suspend fun inspect() {
+        val version = try {
+            app.packageManager.getPackageInfo("com.sec.android.app.shealth", 0).versionName ?: "已安装"
+        } catch (_: PackageManager.NameNotFoundException) { "未发现" }
+        mutable.update { it.copy(version = version, shRead = emptySet(), hcAccess = emptySet(), background = false) }
+        val errors = mutableListOf<String>()
         try {
-            val permission = samsung.allowed()
-            mutable.update { it.copy(sdk = "已连接", shRead = permission,
-                snapshot = if (permission) it.snapshot else null) }
-        } catch (e: Exception) {
-            mutable.update { it.copy(sdk = "失败 · ${e.problem().code}", snapshot = null) }
-            throw e
+            val granted = engine.samsung.granted(Metric.entries)
+            mutable.update { it.copy(sdk = "已连接", shRead = Metric.entries.filter { m -> m.permission in granted }.toSet()) }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            val issue = e.problem()
+            errors += issue.help
+            mutable.update { it.copy(sdk = issue.code) }
         }
-    }
-
-    private suspend fun inspectConnect() {
-        mutable.update { it.copy(hc = "未检测", hcRead = null, hcWrite = null) }
         try {
-            connect.requireProvider()
-            mutable.update { it.copy(hc = "可用") }
-            val grant = connect.granted()
-            mutable.update { it.copy(hcRead = Connect.read in grant, hcWrite = Connect.write in grant) }
-        } catch (e: Exception) {
-            mutable.update { it.copy(hc = "异常 · ${e.problem().code}") }
-            throw e
+            val granted = engine.connect.granted()
+            mutable.update { s -> s.copy(hc = "可用",
+                hcAccess = Metric.entries.filter { granted.containsAll(it.access) }.toSet(),
+                background = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in granted) }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            val issue = e.problem()
+            errors += issue.help
+            mutable.update { it.copy(hc = issue.code) }
         }
+        mutable.update { it.copy(detail = errors.joinToString("\n")) }
     }
 
-    fun detect() = action("环境检测") {
-        mutable.update { it.copy(snapshot = null, checked = null, written = null) }
-        val errors = mutableListOf<Problem>()
-        for (check in listOf(::inspectSamsung, ::inspectConnect)) {
-            try { check() } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { errors.add(e.problem()) }
-        }
-        if (errors.isNotEmpty()) throw Problem(errors.joinToString(" / ") { it.code }, errors.joinToString("\n") { it.help })
+    fun detect() = action("检测运行环境") {
+        inspect()
         val s = state.value
-        if (s.shRead == true && s.hcRead == true && s.hcWrite == true) "已授权，等待读取" else "检测完成，请检查授权"
+        val ready = s.selected.count { it in s.shRead && it in s.hcAccess }
+        "已就绪 $ready / ${s.selected.size} 项"
+    }
+
+    fun enable(type: Metric, value: Boolean) {
+        options.enable(type, value)
+        mutable.update { it.copy(selected = options.selected(), title = "已选 ${options.selected().size} 项") }
+    }
+
+    fun schedule(enable: Boolean, minutes: Int) {
+        options.schedule(app, enable, minutes)
+        mutable.update { it.copy(auto = enable, minutes = minutes) }
     }
 
     fun samsungPermission(activity: Activity) = action("三星授权") {
-        inspectSamsung()
-        samsung.authorize(activity)
-        inspectSamsung()
-        "三星步数读取已授权"
+        engine.samsung.authorize(activity, state.value.selected)
+        inspect()
+        "三星读取已授权 ${state.value.selected.count { it in state.value.shRead }} 项"
     }
 
-    fun requestConnect(launch: () -> Unit) = action("请求健康连接授权") {
-        connect.requireProvider()
-        launch()
-        "请在系统窗口确认权限"
+    fun requestConnect(launch: (Set<String>) -> Unit) = action("健康连接授权") {
+        val request = engine.connect.requested(state.value.selected, state.value.auto)
+        val missing = request - engine.connect.granted()
+        if (missing.isNotEmpty()) launch(missing)
+        if (missing.isEmpty()) "所选权限已授予" else "请在系统窗口确认权限"
     }
 
-    fun connectResult() = action("健康连接授权") {
-        inspectConnect()
-        ensure(state.value.hcRead == true && state.value.hcWrite == true,
-            "HC_DENIED", "未获得完整步数读写权限。请在系统健康连接的应用权限中检查健康桥。")
-        "Health Connect 读写已授权"
+    fun sync(repair: Boolean) = action(if (repair) "补同步" else "立即同步") {
+        inspect()
+        if (Metric.STEPS in state.value.selected) mutable.update { it.copy(source = null, checked = null) }
+        val results = engine.sync(state.value.selected, repair,
+            progress = { label -> mutable.update { it.copy(title = label) } },
+            today = { steps -> mutable.update { it.copy(source = steps) } })
+        if (results.any { it.metric == Metric.STEPS.name && it.result == "OK" } && state.value.source != null)
+            mutable.update { it.copy(checked = it.source) }
+        val ok = results.count { it.result == "OK" }
+        val empty = results.count { it.result == "EMPTY" }
+        "已核对 $ok 项 · 无数据 $empty · 异常 ${results.size - ok - empty}"
     }
 
-    fun read() = action("读取步数") {
-        mutable.update { it.copy(snapshot = null) }
-        inspectSamsung()
-        val data = samsung.today()
-        mutable.update { it.copy(snapshot = data) }
-        "三星读取完成 · ${data.slots.size} 个区间"
-    }
-
-    fun sync() = action("单次同步") {
-        mutable.update { it.copy(snapshot = null, written = null, checked = null, syncResult = "正在核验") }
-        inspectSamsung()
-        inspectConnect()
-        val p = connect.sync(samsung) { data -> mutable.update { it.copy(snapshot = data) } }
-        mutable.update { it.copy(checked = p.expected.sumOf { e -> e.slot.count },
-            written = p.changes.sumOf { e -> e.slot.count },
-            syncResult = "新增 ${p.added} · 更新 ${p.updated} · 跳过 ${p.skipped}") }
-        if (p.changes.isEmpty()) "内容未变，回读一致" else "同步完成，回读一致"
-    }
-
-    fun verify() = action("验证写入") {
+    fun verify() = action("验证今日步数") {
         mutable.update { it.copy(checked = null) }
-        inspectConnect()
-        val count = connect.checkToday()
+        val count = engine.connect.checkToday()
         mutable.update { it.copy(checked = count) }
-        "与今日最近一次同步快照一致"
+        "与今日同步快照一致"
     }
 
-    fun clear() = action("数据清理") {
-        connect.clear()
-        mutable.update { it.copy(checked = null, written = null, snapshot = null, syncResult = "已清理") }
-        "已清除健康桥写入的步数及映射"
+    fun read() = action("读取今日步数") {
+        mutable.update { it.copy(source = null) }
+        engine.samsung.requireRead(Metric.STEPS)
+        val data = engine.samsung.steps(Window(Day.today().start, Instant.ofEpochMilli(System.currentTimeMillis())))
+            ?: throw Problem("SOURCE_EMPTY", "今日没有三星步数。")
+        mutable.update { it.copy(source = data.total) }
+        "已读取今日步数"
+    }
+
+    fun heart() = action("独立心率诊断") {
+        val diagnostic = engine.diagnoseHeart()
+        mutable.update { it.copy(detail = diagnostic) }
+        "心率诊断已返回，未写入"
+    }
+
+    fun clear() = action("清理所选数据") {
+        if (state.value.auto) schedule(false, state.value.minutes)
+        engine.clear(state.value.selected)
+        mutable.update { it.copy(checked = null, source = null) }
+        "已清理所选项目 · 自动同步已暂停"
     }
 
     fun export(uri: Uri) = action("日志导出") {
         val s = state.value
         val report = buildString {
             appendLine("Health Bridge ${BuildConfig.VERSION_NAME} / API ${Build.VERSION.SDK_INT}")
-            appendLine("Samsung Health ${s.installed} ${s.version.filter { it.isDigit() || it == '.' }}")
-            appendLine("SDK 1.1.0 ${s.sdk} / read=${s.shRead}")
-            appendLine("HC ${s.hc} / read=${s.hcRead} write=${s.hcWrite}")
+            appendLine("Samsung ${s.version} · ${s.sdk} / HC ${s.hc} · background=${s.background}")
+            statuses.value.forEach {
+                appendLine("${it.metric} ${it.result}")
+                // Keep useful empty-response evidence but never export arbitrary SDK error text.
+                if (it.metric.startsWith("HEART") && it.result == "EMPTY" && "dataList=[]" in it.diagnostic)
+                    appendLine("readData HEART_RATE dataList=[]")
+            }
             events.value.forEach { appendLine("${it.action} ${it.code}") }
         }
         withContext(Dispatchers.IO) {

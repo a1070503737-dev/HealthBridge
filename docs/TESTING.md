@@ -1,37 +1,45 @@
-# 0.1.0 开发验证报告
+# 健康桥 0.2.0 验证报告
 
-## 结论
+## 已执行的检查
 
-Debug 构建、静态检查和 JVM 单元测试通过。未在三星真机或模拟器运行。当前不能断言国行三星健康允许该签名读取，也不能断言国行 Android 17 固件具备 Health Connect。未取得任何真实健康数据。
-
-| 检查 | 本次结果 |
+| 检查 | 实际结果 |
 | --- | --- |
-| 构建环境 | Linux x86_64，Amazon Corretto 21.0.13，JVM 目标 17，Gradle 8.14.3，AGP 8.13.2，Kotlin 2.3.10，KSP 2.3.16 |
-| Android | minSdk 29，compileSdk / targetSdk 36。没有使用 API 37 特有功能 |
-| 依赖 | 官方 Samsung Health Data SDK 1.1.0 AAR，Health Connect Client 1.1.0，Room 2.8.5 |
-| 最终命令 | `gradle assembleDebug testDebugUnitTest lintDebug`，BUILD SUCCESSFUL，57 个任务中 30 个执行，27 个已是最新 |
-| Debug | HealthBridge-0.1.0-debug.apk，35,614,608 字节。已核对 APK 压缩内容、启动 Activity、三星 SDK、Health Connect Client 和 Room 实现的 DEX 引用 |
-| 签名与对齐 | apksigner verify 通过，v2 签名有效。zipalign -c -P 16 4 通过 |
-| 权限 | 健康权限只有 READ_STEPS、WRITE_STEPS。没有 INTERNET。WorkManager 依赖引入的网络状态查询、启动、唤醒与前台服务权限仍存在，未安排后台工作 |
-| 单元测试 | StepsTest 共 11 项，失败 0，错误 0，跳过 0 |
-| Android Lint | 0 错误，7 条依赖更新提示，涉及 Gradle、Compose BOM、两个 Lifecycle 依赖、WorkManager、Gson、Coroutines。保留本次已编译的版本组合 |
-| ADB | 两次检查均未发现已授权设备。三星 SDK 官方不支持模拟器 |
-| Release | 未提供正式签名材料，未构建已签名 Release。GitHub 中的测试附件仍是 Debug APK |
+| 构建 | Linux x86_64，Corretto 21，Gradle 8.14.3，AGP 8.13.2，Kotlin 2.3.10，KSP 2.3.16，Android SDK 36，minSdk 29 |
+| 依赖 | 官方 Samsung Health Data SDK 1.1.0，AndroidX Health Connect 1.1.0，Room 2.8.5，WorkManager 2.11.2 |
+| 最终命令 | `gradle --offline --console=plain testDebugUnitTest assembleDebug lintDebug`，BUILD SUCCESSFUL |
+| JVM | StepsTest 11 项和 SyncTest 12 项，合计 23 项，0 失败、0 错误、0 跳过 |
+| SQLite | 从 Room v1 JSON 建库，执行应用内迁移 SQL，再与 v2 表结构比对，旧映射和事件保留。未在 Android 设备打开数据库 |
+| Android Lint | 0 错误、7 条依赖更新提示 |
+| APK | com.personal.healthbridge，versionCode 2，Debug，35,705,641 字节。签名、zipalign、压缩包、DEX 检查通过，证书与上次交付相同 |
+| 权限 | 12 项读写及历史、后台读取已声明，最终 APK 无 INTERNET |
+| 设备 | 当前 ADB 未发现授权真机，未调用真实设备的三星服务及 Health Connect |
 
-## 可复核的 SHA-256
+APK SHA-256 为 `001ad52e06093ae73095597144a5469e0de58a02ee6c56244a1d0ad12d9a994d`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。未构建正式发布签名版。
 
-| 文件或证书 | 摘要 |
-| --- | --- |
-| Debug APK | `64abc263e3ff5fcf6cc78a5bed8a286d0671ecdb338b2c7f9df11ee5d92ec3ba` |
-| Debug 签名证书 | `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056` |
-| 官方 AAR | `f5d3d83cf00b97d0bb1b1db4da076e861eb1c3e6e704d89a34e68909d2f38654` |
+## 逐项真机状态
 
-## 单元测试范围
+| 数据 | 真机证据 | 验收标准 |
+| --- | --- | --- |
+| 心率 | 待验证，尚无真实错误码 | 独立诊断有有效点，按原始采样时间回读正常 |
+| 睡眠 | 待验证 | 跨夜不拆成两份，分期时间与三星一致 |
+| 步数 | 使用者确认初版单份写入，新版待回归 | 重复补同步总数及小时记录数不增长 |
+| 距离 | 待验证 | 比对活动汇总的米数 |
+| 活动消耗 | 待验证 | 仅活动千卡，不含基础消耗 |
+| 基础代谢 | 待验证 | 有测量字段时校对每日千卡换算 |
+| 血氧 | 待验证 | 单点或连续监测按实际时间写入 |
+| 运动 | 待验证 | 类型、起止时间和同源时段内心率匹配数量 |
+| 体重 | 待验证 | 与 Fitdays 相同测量不重复 |
+| 体脂 | 待验证 | 核对百分比和 Fitdays 来源 |
+| 血压 | 待验证 | 有记录时比对收缩压和舒张压 |
+| 血糖 | 待验证 | 有记录时比对 mmol/L 和采样时间 |
 
-测试使用仅存在于 test 源集的固定输入，未将任何测试值写入 Health Connect。覆盖时间排序、不同小时标识、相同快照重放、未结束小时步数未变、向下修正与新步数覆盖、写入后本地提交前中断、目标丢失后版本递增、空结果和缺口、重复或未来区间、同总数但分布不同的回读、跨夜时长、夏令时 23 与 25 小时日期。部分用例覆盖多个边界。
+测试固定数据仅在 test 源集使用，未写入用户设备。尚未验证 One UI 的定时调度、后台读取和系统授权界面。
 
-测试没有调用真实三星服务、系统授权界面、Room 设备数据库或 Health Connect。跨夜算法仅用于时间区间测试，本版不读写睡眠。原始 JVM 与 Lint 报告在重新构建后的 `app/build/reports/` 下。
+## 真机去重验证
 
-## 仍需真机验证
-
-请按[真机验收表](INSTALL.md)逐项检查。尤其要验证移除三星 AAR 带入的联网权限后官方身份校验是否可用、三星返回的分组时间及来源是否符合预期，以及 Health Connect 是否原样保存 ID、版本与时区。设备未提供能力、拒绝授权及回读不匹配时，不应报告同步完成。需在第一阶段通过后再开发长期后台同步及其他指标。
+1. 选一个已结束且有步数的日期。先核对三星健康，再在 Health Connect 查看来源为健康桥的明细，按该日期合计。
+2. 连续两次「重新核对并补写最近 30 天」，源数据不变的小时应跳过。该日每小时最多一条，总步数不翻倍。当天新增步数或其他日期补写可能改变全局写入数。
+3. 对已缺失的日期运行补写，再运行一次。第一遍恢复，第二遍仍是单份。无需为测试删除完整历史。若三星已没有源数据，健康桥无法恢复。
+4. 找到 Fitdays 已直写的体重和体脂，按毫秒时间戳和同单位值核对。应只保留其他应用的那份。若健康桥先写入，等 Fitdays 同步后再补查同一日期，核对仅健康桥的重复项被移除。
+5. 同步运动和心率后，检查运动时段匹配数量。Health Connect 通过重叠时间组织会话和心率，不额外复制第二套运动心率。
+6. 在「同步记录」检查每个指标是否已核对。没有源数据、权限不足或目标回读失败均不能作为通过的证据。

@@ -1,6 +1,13 @@
-*.aar
-app/libs/
+.work/
 .gradle/
-build/
-app/build/
+.kotlin/
+.idea/
+**/build/
 local.properties
+app/libs/*.aar
+*.jks
+*.keystore
+dist/
+*.apk
+*.aab
+samsung-health-data-sdk*.zip

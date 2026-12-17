@@ -1,4 +1,4 @@
-# 健康桥 0.3.0 验证报告
+# 健康桥 0.3.1 验证报告
 
 ## 已执行的检查
 
@@ -10,11 +10,15 @@
 | JVM | StepsTest 11 项、SyncTest 12 项和 DashboardTest 6 项，合计 29 项，0 失败、0 错误、0 跳过 |
 | SQLite | 从 Room v1 JSON 建库，执行应用内迁移 SQL，再与 v2 表结构比对，旧映射和事件保留。未在 Android 设备打开数据库 |
 | Android Lint | 0 错误、7 条依赖更新提示 |
-| APK | com.personal.healthbridge，versionCode 3，Debug，36,073,258 字节。签名、zipalign、压缩包、DEX 检查通过，证书与上次交付相同 |
+| APK | com.personal.healthbridge，versionCode 4，Debug，35,545,284 字节。签名、zipalign、压缩包、DEX 检查通过，证书与上次交付相同 |
 | 权限 | 12 项读写及历史、后台读取已声明，最终 APK 无 INTERNET |
 | 设备 | 当前 ADB 未发现授权真机，未调用真实设备的三星服务及 Health Connect |
 
-APK SHA-256 为 `0e9fa6df2af1f54d13816d82250a0c3299d62edbb97ab82f469caa13b96f7ec3`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。未构建正式发布签名版。
+APK SHA-256 为 `40dfd454962ce42471c8f98a0a66d8f2a33b192f1675064f6b13b272d3d05d3c`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。未构建正式发布签名版。
+
+## 界面验证
+
+本版调整悬浮导航、页面背景、卡片与核对汇总的外观。未改数据读写、授权或去重逻辑。以上 JVM 测试不涉及安卓界面渲染。真机待检查浅色和深色下的对比度、导航模糊与滑动动画、大字体下的布局、滚动到底时的内容遮挡及截图。
 
 ## 看板验证
 
@@ -27,7 +31,7 @@ DashboardTest 覆盖 12 项汇总与单位、空数据、状态分类、上海�
 3. 选有历史数据的日期，核对心率、睡眠、活动和身体测量。来回切换日期和刷新，确认 Health Connect 没有新增写入，空白日期无虚构零值。
 4. 验证取消读取权限、同步失败、后台同步完成和跨零点后显示，确定状态和所选日数据没有混淆。
 
-## 0.3.0 逐项真机状态
+## 0.3.1 逐项真机状态
 
 | 数据 | 真机证据 | 验收标准 |
 | --- | --- | --- |

@@ -17,7 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -94,17 +94,16 @@ private fun Overview(checks: List<Check>, filter: Check?, last: Long?, enabled: 
     val ring = checks.sorted().map { it.tint() }
     val base = colors.onSurface.copy(.09f)
     val count = checks.count { it == Check.VERIFIED }
-    Column(Modifier.fillMaxWidth().background(
-        Brush.linearGradient(listOf(colors.primaryContainer.copy(.79f), colors.surfaceContainerLow)),
-        RoundedCornerShape(28.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth().glassPanel(featured = true).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize().padding(5.dp)) {
-                    val stroke = Stroke(8.dp.toPx())
+                    val stroke = Stroke(6.dp.toPx(), cap = StrokeCap.Round)
                     drawCircle(base, style = stroke)
                     val step = 360f / ring.size.coerceAtLeast(1)
                     ring.forEachIndexed { i, color ->
-                        drawArc(color, -90f + i * step + 1.5f, step - 3f, false, style = stroke)
+                        drawArc(color, -90f + i * step + 6f, step - 12f, false, style = stroke)
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -112,8 +111,9 @@ private fun Overview(checks: List<Check>, filter: Check?, last: Long?, enabled: 
                     Text("已核对", style = fonts.labelSmall)
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(if (last == null) "尚未同步" else "最近执行  ${time(last).take(11)}",
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (last == null) "尚未同步" else "最近同步  ${time(last).take(11)}",
                     style = fonts.bodySmall, color = colors.onSurfaceVariant)
                 Button(sync, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled,
                     contentPadding = PaddingValues(8.dp)) {
@@ -123,14 +123,15 @@ private fun Overview(checks: List<Check>, filter: Check?, last: Long?, enabled: 
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().background(colors.surface.copy(.46f), RoundedCornerShape(20.dp)).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             parts.forEach { check ->
                 val selected = filter == check
                 Surface(onClick = { choose(if (selected) null else check) }, modifier = Modifier.weight(1f),
-                    color = if (selected) check.tint() else colors.surface.copy(alpha = .8f),
+                    color = if (selected) check.tint() else Color.Transparent,
                     contentColor = if (!selected) colors.onSurface else if (isSystemInDarkTheme()) Color.Black else Color.White,
                     shape = RoundedCornerShape(17.dp)) {
-                    Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(checks.count { it == check }.toString(), style = fonts.titleLarge,
                             fontWeight = FontWeight.Bold, color = if (selected) LocalContentColor.current else check.tint())
                         Text(check.text, style = fonts.labelMedium)
@@ -168,7 +169,7 @@ private fun Value(reading: Reading) {
 
 @Composable
 private fun MetricCard(metric: Metric, check: Check, reading: Reading, modifier: Modifier, open: () -> Unit) {
-    Surface(onClick = open, modifier = modifier, shape = RoundedCornerShape(23.dp), color = colors.surfaceContainerLowest) {
+    Surface(onClick = open, modifier = modifier.glassPanel(), shape = RoundedCornerShape(24.dp), color = Color.Transparent) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MetricIcon(metric)
@@ -308,7 +309,7 @@ fun Dashboard(model: BridgeModel, state: State, rows: List<SyncStatus>, manage: 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("${filter?.text ?: "全部指标"}  ·  ${visible.size} 项", style = fonts.titleMedium, fontWeight = FontWeight.Bold)
-                Text("状态按最近同步，数值按所选日期", style = fonts.bodySmall, color = colors.onSurfaceVariant)
+                Text("最近同步状态 · 所选日期数值", style = fonts.bodySmall, color = colors.onSurfaceVariant)
             }
             if (filter != null) TextButton({ filter = null }) { Text("全部") }
             IconButton({ refresh++ }, enabled = !state.busy && !board.loading) {

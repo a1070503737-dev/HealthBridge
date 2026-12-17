@@ -59,19 +59,18 @@ private fun BridgeTheme(dynamic: Boolean = false, tab: Int = 0, select: ((Int) -
     }
     MaterialTheme(colorScheme = colors) {
         Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
-            Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val scroll = List(4) { rememberScrollState() }
-                Column(Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth().verticalScroll(scroll[tab])
-                    .padding(horizontal = 18.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    content()
-                }
-                if (select != null) NavigationBar(containerColor = colors.surface, windowInsets = WindowInsets(0, 0, 0, 0)) {
-                    val icons = listOf(R.drawable.home, R.drawable.adjust, R.drawable.history, R.drawable.settings)
-                    listOf("看板", "同步管理", "同步记录", "设置").forEachIndexed { index, label ->
-                        NavigationBarItem(selected = tab == index, onClick = { select(index) },
-                            icon = { Icon(painterResource(icons[index]), null, Modifier.size(23.dp)) }, label = { Text(label) })
+            val backdrop = if (select != null) rememberGlassBackdrop() else null
+            val scroll = List(4) { rememberScrollState() }
+            Box(Modifier.fillMaxSize().bridgeBackground().safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().recordPage(backdrop), contentAlignment = Alignment.TopCenter) {
+                    Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(scroll[tab])
+                        .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = if (select == null) 24.dp else 110.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        content()
                     }
                 }
+                if (select != null) GlassDock(tab, select, backdrop,
+                    Modifier.align(Alignment.BottomCenter).padding(start = 20.dp, end = 20.dp, bottom = 12.dp))
             }
         }
     }
@@ -79,7 +78,7 @@ private fun BridgeTheme(dynamic: Boolean = false, tab: Int = 0, select: ((Int) -
 
 @Composable
 private fun Panel(name: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Color.Transparent, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth().glassPanel()) {
         Column(Modifier.animateContentSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             Text(name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
             content()
@@ -128,17 +127,17 @@ class MainActivity : ComponentActivity() {
             val probe = rows.find { it.metric == "HEART_PROBE" }
             BridgeTheme(dynamic, tab, { tab = it }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Image(painterResource(R.drawable.bridge), null, Modifier.size(46.dp))
+                    Image(painterResource(R.drawable.bridge), null, Modifier.size(42.dp))
                     Column(Modifier.weight(1f)) {
                         Text(listOf("健康看板", "同步管理", "同步记录", "设置")[tab], fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                        Text(listOf("健康桥   ·   本机数据   /   上海时间", "三星健康   →   Health Connect",
+                        Text(listOf("本机数据   ·   上海时间", "三星健康   →   Health Connect",
                             "最近结果与本机诊断", "外观、隐私与数据管理")[tab], style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (s.busy || s.detail.isNotEmpty() || tab == 1 || tab == 2 ||
                     (tab == 3 && (s.title.contains("清理") || s.title.contains("日志")))) {
-                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(20.dp)) {
+                    Surface(Modifier.glassPanel(), color = Color.Transparent, shape = RoundedCornerShape(24.dp)) {
                         Column(Modifier.fillMaxWidth().animateContentSize().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(s.title, fontWeight = FontWeight.SemiBold)

@@ -1,0 +1,342 @@
+package com.personal.healthbridge
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.delay
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val colors @Composable get() = MaterialTheme.colorScheme
+private val fonts @Composable get() = MaterialTheme.typography
+
+private val Metric.icon get() = when (this) {
+    Metric.HEART -> R.drawable.ic_heart
+    Metric.SLEEP -> R.drawable.ic_sleep
+    Metric.STEPS -> R.drawable.ic_steps
+    Metric.DISTANCE -> R.drawable.ic_distance
+    Metric.ACTIVE -> R.drawable.ic_active
+    Metric.BMR -> R.drawable.ic_bmr
+    Metric.OXYGEN -> R.drawable.ic_oxygen
+    Metric.EXERCISE -> R.drawable.ic_exercise
+    Metric.WEIGHT -> R.drawable.ic_weight
+    Metric.FAT -> R.drawable.ic_fat
+    Metric.PRESSURE -> R.drawable.ic_pressure
+    Metric.GLUCOSE -> R.drawable.ic_glucose
+}
+
+@Composable
+private fun Metric.accent(): Color {
+    val dark = isSystemInDarkTheme()
+    return when (this) {
+        Metric.HEART, Metric.PRESSURE -> if (dark) Color(0xffffa3ad) else Color(0xffb83150)
+        Metric.SLEEP, Metric.BMR -> if (dark) Color(0xffc7b6ff) else Color(0xff6552a8)
+        Metric.OXYGEN, Metric.DISTANCE, Metric.WEIGHT -> if (dark) Color(0xff8acbff) else Color(0xff216ea3)
+        Metric.ACTIVE, Metric.GLUCOSE -> if (dark) Color(0xffffbb80) else Color(0xffae500d)
+        else -> if (dark) Color(0xff72d9c6) else Color(0xff047467)
+    }
+}
+
+@Composable
+fun MetricIcon(metric: Metric) {
+    val tint = metric.accent()
+    Box(Modifier.size(34.dp).background(tint.copy(alpha = .13f), CircleShape), contentAlignment = Alignment.Center) {
+        Icon(painterResource(metric.icon), null, Modifier.size(21.dp), tint)
+    }
+}
+
+@Composable
+private fun Check.tint() = when (this) {
+    Check.VERIFIED -> if (isSystemInDarkTheme()) Color(0xff73e0c5) else Color(0xff0f7162)
+    Check.EMPTY -> if (isSystemInDarkTheme()) Color(0xffffc989) else Color(0xff925416)
+    Check.FAILED -> colors.error
+    Check.PENDING -> colors.onSurfaceVariant
+}
+
+@Composable
+private fun CheckLabel(check: Check) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.size(6.dp).background(check.tint(), CircleShape))
+        Text(check.text, style = fonts.labelMedium, color = check.tint())
+    }
+}
+
+@Composable
+private fun Overview(checks: List<Check>, filter: Check?, last: Long?, enabled: Boolean,
+                     choose: (Check?) -> Unit, sync: () -> Unit) {
+    val parts = Check.entries.filter { it != Check.PENDING || it in checks }
+    val ring = checks.sorted().map { it.tint() }
+    val base = colors.onSurface.copy(.09f)
+    val count = checks.count { it == Check.VERIFIED }
+    Column(Modifier.fillMaxWidth().background(
+        Brush.linearGradient(listOf(colors.primaryContainer.copy(.79f), colors.surfaceContainerLow)),
+        RoundedCornerShape(28.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize().padding(5.dp)) {
+                    val stroke = Stroke(8.dp.toPx())
+                    drawCircle(base, style = stroke)
+                    val step = 360f / ring.size.coerceAtLeast(1)
+                    ring.forEachIndexed { i, color ->
+                        drawArc(color, -90f + i * step + 1.5f, step - 3f, false, style = stroke)
+                    }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$count/${checks.size}", fontWeight = FontWeight.Bold, style = fonts.titleLarge)
+                    Text("已核对", style = fonts.labelSmall)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(if (last == null) "尚未同步" else "最近执行  ${time(last).take(11)}",
+                    style = fonts.bodySmall, color = colors.onSurfaceVariant)
+                Button(sync, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled,
+                    contentPadding = PaddingValues(8.dp)) {
+                    Icon(painterResource(R.drawable.ic_sync), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text("立即同步", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            parts.forEach { check ->
+                val selected = filter == check
+                Surface(onClick = { choose(if (selected) null else check) }, modifier = Modifier.weight(1f),
+                    color = if (selected) check.tint() else colors.surface.copy(alpha = .8f),
+                    contentColor = if (!selected) colors.onSurface else if (isSystemInDarkTheme()) Color.Black else Color.White,
+                    shape = RoundedCornerShape(17.dp)) {
+                    Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(checks.count { it == check }.toString(), style = fonts.titleLarge,
+                            fontWeight = FontWeight.Bold, color = if (selected) LocalContentColor.current else check.tint())
+                        Text(check.text, style = fonts.labelMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HourBars(hours: Map<Int, Double>, tint: Color, height: Int) {
+    val peak = hours.values.maxOrNull()?.coerceAtLeast(1e-8) ?: return
+    Canvas(Modifier.fillMaxWidth().height(height.dp)) {
+        val width = size.width / 24
+        for (h in 0..23) {
+            val value = hours[h]
+            val bar = if (value == null || value <= 0) 2.dp.toPx() else
+                (size.height * (value / peak).toFloat()).coerceAtLeast(2.dp.toPx())
+            drawRoundRect(if (value == null || value <= 0) tint.copy(.16f) else tint,
+                Offset(width * (h + .12f), size.height - bar),
+                Size(width * .76f, bar), CornerRadius(2.dp.toPx()))
+        }
+    }
+}
+
+@Composable
+private fun Value(reading: Reading) {
+    FlowRow(verticalArrangement = Arrangement.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(reading.value, fontSize = 27.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold)
+        if (reading.unit.isNotBlank()) Text(reading.unit, style = fonts.bodySmall,
+            modifier = Modifier.align(Alignment.Bottom).padding(bottom = 4.dp), color = colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun MetricCard(metric: Metric, check: Check, reading: Reading, modifier: Modifier, open: () -> Unit) {
+    Surface(onClick = open, modifier = modifier, shape = RoundedCornerShape(23.dp), color = colors.surfaceContainerLowest) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MetricIcon(metric)
+                Spacer(Modifier.weight(1f))
+                CheckLabel(check)
+            }
+            Text(metric.label, style = fonts.titleSmall, fontWeight = FontWeight.SemiBold)
+            Value(reading)
+            if (reading.hourly.isNotEmpty()) HourBars(reading.hourly, metric.accent(), 25)
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(reading.caption, Modifier.weight(1f), style = fonts.bodySmall,
+                    color = if (reading.error == null) colors.onSurfaceVariant else colors.error)
+                Icon(painterResource(R.drawable.ic_right), null, Modifier.size(15.dp), colors.outline)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DateControl(date: LocalDate, today: LocalDate, change: (LocalDate) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        IconButton({ change(date.minusDays(1)) }, enabled = date > today.minusDays(30)) {
+            Icon(painterResource(R.drawable.ic_left), "前一天")
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            var menu by remember { mutableStateOf(false) }
+            val label = DateTimeFormatter.ofPattern("M月d日  EEEE", Locale.CHINA)
+            TextButton({ menu = true }) {
+                Text((if (date == today) "今天  " else "") + date.format(label) + "  ▾",
+                    style = fonts.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 360.dp)) {
+                for (ago in 0L..30L) {
+                    val option = today.minusDays(ago)
+                    DropdownMenuItem(text = {
+                        Text((if (ago == 0L) "今天  " else "") + option.format(label),
+                            color = if (option == date) colors.primary else colors.onSurface,
+                            fontWeight = if (option == date) FontWeight.Bold else FontWeight.Normal)
+                    }, onClick = { change(option); menu = false })
+                }
+            }
+        }
+        IconButton({ change(date.plusDays(1)) }, enabled = date < today) {
+            Icon(painterResource(R.drawable.ic_right), "后一天")
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MetricDetails(metric: Metric, date: LocalDate, reading: Reading, status: SyncStatus?, close: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)
+            .padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricIcon(metric)
+                Text(metric.label, Modifier.weight(1f), style = fonts.titleLarge, fontWeight = FontWeight.Bold)
+                TextButton(close) { Text("完成") }
+            }
+            Text("$date  ·  上海时间", style = fonts.bodyMedium, color = colors.onSurfaceVariant)
+            Value(reading)
+            Text(reading.caption)
+            reading.error?.let { Text(it, color = colors.error) }
+            if (reading.hourly.isNotEmpty()) {
+                HourBars(reading.hourly, metric.accent(), 68)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    listOf("00", "06", "12", "18", "24").forEach { Text(it, style = fonts.labelSmall) }
+                }
+                Text(if (metric == Metric.HEART || metric == Metric.OXYGEN) "每小时采样均值" else "每小时累计",
+                    style = fonts.labelSmall)
+            }
+            HorizontalDivider()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("最近同步", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                CheckLabel(checkFor(status?.result))
+            }
+            if (status != null) {
+                Field("执行时间", time(status.attempted))
+                Field("写入 / 跳过", "${status.written} / ${status.skipped} 条")
+                if (checkFor(status.result) == Check.FAILED) Text(status.result, color = colors.error)
+                Text(status.detail, style = fonts.bodyMedium)
+            }
+            HorizontalDivider()
+            Text(if (metric.scale) "Health Connect · 包含其他应用，同时间同值已合并" else "Health Connect · 仅健康桥写入",
+                style = fonts.bodySmall, color = colors.onSurfaceVariant)
+            if (metric == Metric.SLEEP) Text("睡眠按结束日期归类，总时长包含会话中的清醒时间。", style = fonts.bodySmall)
+            reading.details.forEach { (k, v) -> Field(k, v) }
+        }
+    }
+}
+
+@Composable
+fun Dashboard(model: BridgeModel, state: State, rows: List<SyncStatus>, manage: () -> Unit) {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    var today by remember { mutableStateOf(LocalDate.now(SHANGHAI)) }
+    var day by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var filter by rememberSaveable(state.selected) { mutableStateOf<Check?>(null) }
+    var expanded by rememberSaveable { mutableStateOf<Metric?>(null) }
+    val date = LocalDate.ofEpochDay(day).coerceIn(today.minusDays(30), today)
+    val statuses = rows.associateBy { it.metric }
+    val checks = state.selected.associateWith { checkFor(statuses[it.name]?.result) }
+    LaunchedEffect(checks) {
+        if (filter == Check.PENDING && Check.PENDING !in checks.values) filter = null
+    }
+    val visible = state.selected.filter { filter == null || checks[it] == filter }
+    var board by remember(date, state.selected) { mutableStateOf(Board(date)) }
+    LaunchedEffect(lifecycle) {
+        while (lifecycle == Lifecycle.State.RESUMED) {
+            val now = LocalDate.now(SHANGHAI)
+            if (today != now) {
+                if (day == today.toEpochDay()) day = now.toEpochDay()
+                today = now
+                model.checkDate()
+            }
+            delay(30_000)
+        }
+    }
+    LaunchedEffect(date, state.selected, lifecycle, state.busy, rows, refresh) {
+        if (lifecycle != Lifecycle.State.RESUMED) {
+            board = Board(date)
+        } else if (!state.busy) {
+            board = board.copy(loading = true)
+            delay(350)
+            board = model.readBoard(date, state.selected)
+        }
+    }
+    Overview(checks.values.toList(), filter, state.selected.mapNotNull { statuses[it.name]?.attempted }.maxOrNull(),
+        !state.busy && state.selected.isNotEmpty(), { filter = it }) { model.sync(false) }
+    if (state.selected.isEmpty() || checks.values.all { it == Check.PENDING } || board.readings.values.any { it.error != null }) {
+        Action("选择指标与授权", !state.busy, manage)
+    }
+    if (state.selected.isEmpty()) return
+    Column {
+        DateControl(date, today) { day = it.toEpochDay() }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("${filter?.text ?: "全部指标"}  ·  ${visible.size} 项", style = fonts.titleMedium, fontWeight = FontWeight.Bold)
+                Text("状态按最近同步，数值按所选日期", style = fonts.bodySmall, color = colors.onSurfaceVariant)
+            }
+            if (filter != null) TextButton({ filter = null }) { Text("全部") }
+            IconButton({ refresh++ }, enabled = !state.busy && !board.loading) {
+                Icon(painterResource(R.drawable.ic_sync), "刷新看板", tint = colors.primary)
+            }
+        }
+        if (board.loading && !state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    fun reading(m: Metric) = board.readings[m] ?: Reading(caption = if (state.busy) "等待操作完成" else "正在读取")
+    if (visible.isEmpty()) Text("没有符合该状态的指标。", color = colors.onSurfaceVariant)
+    BoxWithConstraints(Modifier.fillMaxWidth().animateContentSize()) {
+        val columns = if (maxWidth < 316.dp || LocalDensity.current.fontScale > 1.18f) 1 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            visible.chunked(columns).forEach { line ->
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    line.forEach { metric ->
+                        MetricCard(metric, checks.getValue(metric), reading(metric), Modifier.weight(1f).fillMaxHeight()) {
+                            expanded = metric
+                        }
+                    }
+                    if (line.size < columns) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+    Text("数据来自本机 Health Connect。体重和体脂包含其他应用写入的记录，其他指标仅显示健康桥写入的记录。",
+        style = fonts.bodySmall, color = colors.onSurfaceVariant)
+    expanded?.takeIf { it in state.selected }?.let { metric ->
+        MetricDetails(metric, date, reading(metric), statuses[metric.name]) { expanded = null }
+    }
+}

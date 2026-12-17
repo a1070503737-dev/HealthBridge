@@ -1,4 +1,4 @@
-# 健康桥 0.2.0 验证报告
+# 健康桥 0.3.0 验证报告
 
 ## 已执行的检查
 
@@ -7,20 +7,31 @@
 | 构建 | Linux x86_64，Corretto 21，Gradle 8.14.3，AGP 8.13.2，Kotlin 2.3.10，KSP 2.3.16，Android SDK 36，minSdk 29 |
 | 依赖 | 官方 Samsung Health Data SDK 1.1.0，AndroidX Health Connect 1.1.0，Room 2.8.5，WorkManager 2.11.2 |
 | 最终命令 | `gradle --offline --console=plain testDebugUnitTest assembleDebug lintDebug`，BUILD SUCCESSFUL |
-| JVM | StepsTest 11 项和 SyncTest 12 项，合计 23 项，0 失败、0 错误、0 跳过 |
+| JVM | StepsTest 11 项、SyncTest 12 项和 DashboardTest 6 项，合计 29 项，0 失败、0 错误、0 跳过 |
 | SQLite | 从 Room v1 JSON 建库，执行应用内迁移 SQL，再与 v2 表结构比对，旧映射和事件保留。未在 Android 设备打开数据库 |
 | Android Lint | 0 错误、7 条依赖更新提示 |
-| APK | com.personal.healthbridge，versionCode 2，Debug，35,705,641 字节。签名、zipalign、压缩包、DEX 检查通过，证书与上次交付相同 |
+| APK | com.personal.healthbridge，versionCode 3，Debug，36,073,258 字节。签名、zipalign、压缩包、DEX 检查通过，证书与上次交付相同 |
 | 权限 | 12 项读写及历史、后台读取已声明，最终 APK 无 INTERNET |
 | 设备 | 当前 ADB 未发现授权真机，未调用真实设备的三星服务及 Health Connect |
 
-APK SHA-256 为 `001ad52e06093ae73095597144a5469e0de58a02ee6c56244a1d0ad12d9a994d`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。未构建正式发布签名版。
+APK SHA-256 为 `0e9fa6df2af1f54d13816d82250a0c3299d62edbb97ab82f469caa13b96f7ec3`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。未构建正式发布签名版。
 
-## 逐项真机状态
+## 看板验证
+
+DashboardTest 覆盖 12 项汇总与单位、空数据、状态分类、上海时区零点边界、跨夜分期、心率时间排序与小时均值、体重体脂去重。读取结果只用于界面，不参与同步写入。Room 仍为 v2。应用源码中已无 FLAG_SECURE 设置。
+
+以下项目需真机执行，尚未通过设备验收。
+
+1. 覆盖安装后检查权限、所选指标和旧映射，确认在首页、详情和设置均能截图，验证深色模式和系统动态色。
+2. 依次点状态数字，比对卡片名称和「同步记录」。关闭一个指标，检查总数相应减少。独立心率诊断不能多算一项。
+3. 选有历史数据的日期，核对心率、睡眠、活动和身体测量。来回切换日期和刷新，确认 Health Connect 没有新增写入，空白日期无虚构零值。
+4. 验证取消读取权限、同步失败、后台同步完成和跨零点后显示，确定状态和所选日数据没有混淆。
+
+## 0.3.0 逐项真机状态
 
 | 数据 | 真机证据 | 验收标准 |
 | --- | --- | --- |
-| 心率 | 待验证，尚无真实错误码 | 独立诊断有有效点，按原始采样时间回读正常 |
+| 心率 | 新版待回归 | 独立诊断有有效点，按原始采样时间回读正常 |
 | 睡眠 | 待验证 | 跨夜不拆成两份，分期时间与三星一致 |
 | 步数 | 使用者确认初版单份写入，新版待回归 | 重复补同步总数及小时记录数不增长 |
 | 距离 | 待验证 | 比对活动汇总的米数 |

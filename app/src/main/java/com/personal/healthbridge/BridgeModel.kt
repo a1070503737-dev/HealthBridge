@@ -31,6 +31,34 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
     val events = db.events().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private var date = Day.today()
     init { detect() }
+    // Called from a foreground-only Compose effect. Leaving this screen cancels the read.
+    suspend fun readBoard(day: java.time.LocalDate, selected: List<Metric>): Board = withContext(Dispatchers.IO) {
+        val range = day.dayRange()
+        fun failure(e: Exception): Reading {
+            val issue = e.problem()
+            return Reading(caption = "读取失败", error = "${issue.code} · ${issue.help}")
+        }
+        val grants = try {
+            engine.connect.granted()
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            return@withContext Board(day, selected.associateWith { failure(e) }, false)
+        }
+        val data = selected.associateWith { type ->
+            ensureActive()
+            try {
+                if (HealthPermission.getReadPermission(type.target) !in grants)
+                    Reading(caption = "待授权", error = "请在同步管理中授予 Health Connect 读取权限。")
+                else {
+                    val query = if (type == Metric.SLEEP) Window(day.minusDays(1).dayRange().start, range.end) else range
+                    summarize(type, range, engine.connect.readWindow(type, query))
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { failure(e) }
+        }
+        Board(day, data, false)
+    }
+
 
     fun checkDate() {
         if (!date.current()) {
@@ -146,8 +174,7 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun heart() = action("独立心率诊断") {
-        val diagnostic = engine.diagnoseHeart()
-        mutable.update { it.copy(detail = diagnostic) }
+        engine.diagnoseHeart()
         "心率诊断已返回，未写入"
     }
 

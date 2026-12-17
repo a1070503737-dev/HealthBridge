@@ -2,7 +2,6 @@ package com.personal.healthbridge
 
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -34,7 +33,7 @@ import java.time.Instant
 import androidx.compose.foundation.text.selection.SelectionContainer
 import java.time.format.DateTimeFormatter
 
-private fun time(ms: Long?) = ms?.let {
+internal fun time(ms: Long?) = ms?.let {
     Instant.ofEpochMilli(it).atZone(SHANGHAI).format(DateTimeFormatter.ofPattern("MM-dd HH:mm:ss"))
 } ?: "暂无"
 private fun period(mins: Int) = if (mins < 60) "$mins 分钟" else "${mins / 60} 小时"
@@ -48,9 +47,13 @@ private fun BridgeTheme(dynamic: Boolean = false, tab: Int = 0, select: ((Int) -
         dynamic && Build.VERSION.SDK_INT >= 31 ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         dark -> darkColorScheme(primary = Color(0xff8dd6c9), onPrimary = Color(0xff003833),
+            secondaryContainer = Color(0xff17534c), onSecondaryContainer = Color(0xffb6f6e7),
+            surfaceContainerLowest = Color(0xff182322), surfaceContainerLow = Color(0xff1e302e),
             primaryContainer = Color(0xff164d48), onPrimaryContainer = Color(0xffccf7ef),
             surface = Color(0xff1c2525), background = Color(0xff101616), onSurface = Color(0xffedf5f3))
         else -> lightColorScheme(primary = Color(0xff106b65), onPrimary = Color.White,
+            secondaryContainer = Color(0xffceeee6), onSecondaryContainer = Color(0xff10483e),
+            surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xffe5f2f2),
             primaryContainer = Color(0xffd3eee8), onPrimaryContainer = Color(0xff103f3c),
             surface = Color.White, background = Color(0xfff1f5f6), onSurface = Color(0xff192e30))
     }
@@ -62,9 +65,9 @@ private fun BridgeTheme(dynamic: Boolean = false, tab: Int = 0, select: ((Int) -
                     .padding(horizontal = 18.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     content()
                 }
-                if (select != null) NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
+                if (select != null) NavigationBar(containerColor = colors.surface, windowInsets = WindowInsets(0, 0, 0, 0)) {
                     val icons = listOf(R.drawable.home, R.drawable.adjust, R.drawable.history, R.drawable.settings)
-                    listOf("首页", "同步管理", "同步记录", "设置").forEachIndexed { index, label ->
+                    listOf("看板", "同步管理", "同步记录", "设置").forEachIndexed { index, label ->
                         NavigationBarItem(selected = tab == index, onClick = { select(index) },
                             icon = { Icon(painterResource(icons[index]), null, Modifier.size(23.dp)) }, label = { Text(label) })
                     }
@@ -76,7 +79,7 @@ private fun BridgeTheme(dynamic: Boolean = false, tab: Int = 0, select: ((Int) -
 
 @Composable
 private fun Panel(name: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.animateContentSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             Text(name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
             content()
@@ -85,7 +88,7 @@ private fun Panel(name: String, content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Field(label: String, value: String) {
+internal fun Field(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, fontWeight = FontWeight.Medium, modifier = Modifier.widthIn(max = 185.dp))
@@ -93,7 +96,7 @@ private fun Field(label: String, value: String) {
 }
 
 @Composable
-private fun Action(label: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun Action(label: String, enabled: Boolean, onClick: () -> Unit) {
     OutlinedButton(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled) { Text(label) }
 }
 
@@ -106,7 +109,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             val s by model.state.collectAsStateWithLifecycle()
             val rows by model.statuses.collectAsStateWithLifecycle()
@@ -125,33 +127,31 @@ class MainActivity : ComponentActivity() {
             val active = ready && s.selected.isNotEmpty()
             val probe = rows.find { it.metric == "HEART_PROBE" }
             BridgeTheme(dynamic, tab, { tab = it }) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                    Image(painterResource(R.drawable.bridge), null, Modifier.size(48.dp))
-                    Column {
-                        Text(listOf("健康桥", "同步管理", "同步记录", "设置")[tab], fontSize = 29.sp, fontWeight = FontWeight.Bold)
-                        Text("Health Bridge    /    Asia · Shanghai", style = MaterialTheme.typography.labelLarge)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Image(painterResource(R.drawable.bridge), null, Modifier.size(46.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(listOf("健康看板", "同步管理", "同步记录", "设置")[tab], fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                        Text(listOf("健康桥   ·   本机数据   /   上海时间", "三星健康   →   Health Connect",
+                            "最近结果与本机诊断", "外观、隐私与数据管理")[tab], style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(28.dp)) {
-                    Column(Modifier.fillMaxWidth().animateContentSize().padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                        if (tab == 0) Text("三星健康   →   健康桥   →   Health Connect", style = MaterialTheme.typography.labelLarge)
-                        Text(s.title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if (s.detail.isNotEmpty()) SelectionContainer { Text(s.detail, style = MaterialTheme.typography.bodyMedium) }
-                        if (tab == 0) {
-                            Field("今日步数 · 三星", s.source.steps())
-                            Field("今日步数 · 健康桥回读", s.checked.steps())
-                            val latest = rows.maxOfOrNull { it.cursor }?.takeIf { it > 0 }
-                            Text("最近核对   ${time(latest)}", style = MaterialTheme.typography.bodySmall)
-                            Button({ model.sync(false) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = active) {
-                                Text("立即同步  ·  ${s.selected.size} 项")
-                            }
+                if (s.busy || s.detail.isNotEmpty() || tab == 1 || tab == 2 ||
+                    (tab == 3 && (s.title.contains("清理") || s.title.contains("日志")))) {
+                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(20.dp)) {
+                        Column(Modifier.fillMaxWidth().animateContentSize().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(s.title, fontWeight = FontWeight.SemiBold)
+                            if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if (s.detail.isNotEmpty()) SelectionContainer { Text(s.detail, style = MaterialTheme.typography.bodyMedium) }
                         }
                     }
                 }
-                if (tab == 0 || tab == 1) {
+                if (tab == 0) Dashboard(model, s, rows) { tab = 1 }
+                if (tab == 1) {
                     Panel("权限与数据源") {
+                        Text("先在下方选择指标，再授权两端。首次同步请保持前台，避免同时开启三星原生步数同步。",
+                            style = MaterialTheme.typography.bodyMedium)
                         Field("三星健康", s.version)
                         Field("三星 SDK", s.sdk)
                         Field("Health Connect", s.hc)
@@ -163,16 +163,13 @@ class MainActivity : ComponentActivity() {
                         TextButton(model::detect, enabled = ready) { Text("重新检测运行环境") }
                     }
                 }
-                if (tab == 0) {
-                    Panel("首次同步前") {
-                        Text("在「同步管理」选择指标，再授权两端。首次回溯 30 天，后续自动补查最近两天。首次同步请保持应用在前台。")
-                        Text("请避免同时开启三星原生步数同步。体重和体脂会检查 Fitdays 等其他来源。")
+                if (tab == 2) {
+                    Panel("今日步数核验") {
+                        Field("三星健康", s.source.steps())
+                        Field("健康桥回读", s.checked.steps())
                         Action("读取今日三星步数", ready, model::read)
                         Action("验证今日步数", ready, model::verify)
-                        Action("查看各项同步结果", true) { tab = 2 }
                     }
-                }
-                if (tab == 0 || tab == 2) {
                     Panel("心率诊断") {
                         Text("单独读取最近 24 小时，检查三星原始返回，无需健康连接权限。")
                         Action("仅读三星心率", ready, model::heart)
@@ -205,11 +202,13 @@ class MainActivity : ComponentActivity() {
                         Action("重新核对并补写最近 30 天", active) { model.sync(true) }
                     }
                     Panel("选择同步指标") {
-                        Text("开关仅控制同步。关闭不会删除已写入的记录。")
+                        Text("开关控制同步和看板显示。关闭不会删除已写入的记录。")
                         Metric.entries.forEach { type ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                MetricIcon(type)
+                                Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(type.label)
+                                    Text(type.label, fontWeight = FontWeight.SemiBold)
                                     Text("三星 ${if (type in s.shRead) "已授权" else "待授权"}  ·  健康连接 ${if (type in s.hcAccess) "已授权" else "待授权"}",
                                         style = MaterialTheme.typography.bodySmall)
                                 }
@@ -227,8 +226,8 @@ class MainActivity : ComponentActivity() {
                                 Field("最近执行", time(row.attempted))
                                 Field("最近核对", time(row.cursor.takeIf { it > 0 }))
                                 Field("本次写入 / 跳过", "${row.written} / ${row.skipped} 条")
-                                val ok = row.result == "OK"
-                                Text((if (ok) "已核对" else row.result) + " · " + row.detail,
+                                val ok = row.result == "OK" || row.result == "EMPTY"
+                                Text((if (ok) checkFor(row.result).text else row.result) + " · " + row.detail,
                                     color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                                 if (row.diagnostic.isNotEmpty()) SelectionContainer {
                                     Text(row.diagnostic, style = MaterialTheme.typography.bodySmall)
@@ -246,21 +245,33 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (tab == 3) {
-                    Panel("本地数据与隐私") {
-                        Text("原始心率错误只保留在本机诊断页。导出仅包含版本、状态和错误代码，请选择本地目录。")
-                        Action("导出脱敏诊断日志", ready) { export.launch("health-bridge.txt") }
-                        Text("清理范围为同步管理中选中的指标，包含全部日期。清理会暂停自动同步。")
-                        TextButton({ confirm = 1 }, enabled = active, modifier = Modifier.fillMaxWidth()) {
-                            Text("清除健康桥写入的数据", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    Panel("关于健康桥") {
+                    Panel("外观") {
+                        Field("深色模式", "跟随系统")
                         if (Build.VERSION.SDK_INT >= 31) Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("使用系统动态颜色", Modifier.weight(1f))
                             Switch(dynamic, { dynamic = it; prefs.edit { putBoolean("dynamic", it) } })
                         }
-                        Text("v${BuildConfig.VERSION_NAME}   ·   Samsung Health Data SDK 1.1.0")
-                        Text("本地单向同步，跟随系统深色模式。")
+                    }
+                    Panel("本地数据与隐私") {
+                        Field("应用内截图", "已允许")
+                        Text("截图和录屏可能包含健康数据。分享前请遮盖个人信息。", style = MaterialTheme.typography.bodyMedium)
+                        HorizontalDivider()
+                        Text("诊断日志", fontWeight = FontWeight.Medium)
+                        Text("导出只包含版本、状态与错误代码，原始心率错误留在本机。请选择本地目录。", style = MaterialTheme.typography.bodyMedium)
+                        Action("导出脱敏诊断日志", ready) { export.launch("health-bridge.txt") }
+                    }
+                    Panel("数据清理") {
+                        Text("清理会暂停自动同步，删除已选指标下健康桥写入的全部日期记录。其他应用的数据保留。",
+                            style = MaterialTheme.typography.bodyMedium)
+                        OutlinedButton({ confirm = 1 }, enabled = active, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text("清除健康桥写入的数据", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    Panel("关于健康桥") {
+                        Field("应用版本", "v${BuildConfig.VERSION_NAME}")
+                        Field("Samsung Health Data SDK", "1.1.0")
+                        Field("时区", "Asia/Shanghai")
+                        Text("三星健康   →   健康桥   →   Health Connect", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (confirm > 0) AlertDialog(onDismissRequest = { confirm = 0 },
@@ -283,7 +294,7 @@ class PrivacyActivity : ComponentActivity() {
             BridgeTheme {
                 Panel("健康桥 · 数据与隐私") {
                     Text("应用读取所选的心率、睡眠、步数、距离、消耗、基础代谢、血氧、运动、体重、体脂、血压和血糖，以原始时间写入 Health Connect。")
-                    Text("读取目标用于去重、核对和补写。体重与体脂会比对其他来源。开启定时任务后需要后台读取。历史读取用于恢复过去 30 天的记录。")
+                    Text("读取目标用于本地看板、去重、核对和补写。体重与体脂会比对其他来源。开启定时任务后需要后台读取。历史读取用于恢复过去 30 天的记录。")
                     Text("不联网。步数映射、同步状态与诊断仅保存在本机。可在设置中删除健康桥写入的数据，或在系统与三星健康撤销权限。")
                     Button({ finish() }) { Text("返回") }
                 }

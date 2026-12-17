@@ -114,7 +114,7 @@ class Connect(private val context: Context, private val ledger: Ledger) {
         return ask
     }
 
-    private suspend fun readWindow(type: Metric, window: Window): List<Record> {
+    internal suspend fun readWindow(type: Metric, window: Window): List<Record> {
         val origin = if (type.scale) emptySet() else setOf(DataOrigin(context.packageName))
         val result = mutableListOf<Record>()
         var next: String? = null

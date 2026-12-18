@@ -12,13 +12,22 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.time.Instant
 
+import java.time.LocalDate
+import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
+
+internal data class DayBoard(
+    val board: Board,
+    val score: DailyScore? = null,
+    val hasHistory: Boolean = false
+)
 
 data class State(
     val busy: Boolean = false, val title: String = "正在检测", val detail: String = "",
     val version: String = "待检测", val sdk: String = "待检测", val hc: String = "待检测",
     val shRead: Set<Metric> = emptySet(), val hcAccess: Set<Metric> = emptySet(),
-    val background: Boolean = false, val selected: List<Metric> = emptyList(),
+    val background: Boolean = false, val history: Boolean = false,
+    val selected: List<Metric> = emptyList(),
     val auto: Boolean = false, val minutes: Int = 60,
     val source: Long? = null, val checked: Long? = null
 )
@@ -27,6 +36,9 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
     private val engine = SyncEngine(app)
     private val db = engine.ledger
     private val options = Options(app)
+    private val goalStore = GoalStore(app)
+    private val _targets = MutableStateFlow(goalStore.load())
+    internal val targets: StateFlow<ActivityTargets> = _targets.asStateFlow()
     private val appLabels = ConcurrentHashMap<String, String>()
     private val mutable = MutableStateFlow(State(selected = options.selected(), auto = options.auto, minutes = options.minutes))
     val state: StateFlow<State> = combine(mutable, SyncEngine.running, SyncEngine.progress) { local, running, label ->
@@ -38,6 +50,11 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
     internal fun clearBrief() = action("清除简报") {
         withContext(Dispatchers.IO) { coach.eraseBrief() }
         "已清除本机 AI 简报"
+    }
+    internal fun updateTargets(next: ActivityTargets) {
+        val clean = next.normalized()
+        goalStore.save(clean)
+        _targets.value = clean
     }
     val statuses = db.statuses().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val events = db.events().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -54,41 +71,195 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // Called from a foreground-only Compose effect. Leaving this screen cancels the read.
-    suspend fun readBoard(day: java.time.LocalDate, selected: List<Metric>): Board = withContext(Dispatchers.IO) {
-        val range = day.dayRange()
-        val historyFloor = Instant.now().minusSeconds(30L * 86400)
-        fun failure(e: Exception): Reading {
-            val issue = e.problem()
-            return Reading(caption = "读取失败", error = "${issue.code} · ${issue.help}")
+    private suspend fun readRecordsRange(
+        type: Metric,
+        startDate: LocalDate,
+        endDate: LocalDate,
+        grants: Set<String>,
+        hasHistory: Boolean,
+        historyFloor: Instant
+    ): List<androidx.health.connect.client.records.Record>? {
+        if (HealthPermission.getReadPermission(type.target) !in grants) return null
+        val rawStart = if (type == Metric.SLEEP) startDate.minusDays(1).dayRange().start else startDate.dayRange().start
+        val rawEnd = endDate.dayRange().end
+        val query = if (!hasHistory) {
+            if (rawEnd <= historyFloor) return emptyList()
+            Window(maxOf(rawStart, historyFloor), rawEnd)
+        } else {
+            Window(rawStart, rawEnd)
         }
+        return engine.connect.readWindow(type, query)
+    }
+
+    // Called from a foreground-only Compose effect. Leaving this screen cancels the read.
+    suspend fun readBoard(day: LocalDate, selected: List<Metric>): Board =
+        readDayBoard(day, selected, targets.value).board
+
+    internal suspend fun readDayBoard(day: LocalDate, selected: List<Metric>, targets: ActivityTargets): DayBoard =
+        withContext(Dispatchers.IO) {
+            val range = day.dayRange()
+            val historyFloor = Instant.now().minusSeconds(30L * 86400).plusSeconds(120)
+            fun failure(e: Exception): Reading {
+                val issue = e.problem()
+                return Reading(caption = "读取失败", error = "${issue.code} · ${issue.help}")
+            }
+            val grants = try {
+                engine.connect.granted()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                return@withContext DayBoard(Board(day, selected.associateWith { failure(e) }, false), null, false)
+            }
+            val hasHistory = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY in grants
+            val goalMetrics = targets.enabledKinds().map { it.metric }.toSet()
+            val rawForScore = mutableMapOf<Metric, List<androidx.health.connect.client.records.Record>>()
+            val availableGoalMetrics = mutableSetOf<Metric>()
+
+            val data = selected.associateWith { type ->
+                ensureActive()
+                try {
+                    if (HealthPermission.getReadPermission(type.target) !in grants) {
+                        Reading(caption = "待授权", error = "请在同步管理中授予 Health Connect 读取权限。")
+                    } else {
+                        val rawQuery = if (type == Metric.SLEEP) Window(day.minusDays(1).dayRange().start, range.end) else range
+                        if (!hasHistory && rawQuery.end <= historyFloor) {
+                            Reading(caption = "需历史权限", error = "查看 30 天前的记录需授予 Health Connect 历史读取权限。")
+                        } else {
+                            val query = if (!hasHistory && rawQuery.start < historyFloor) {
+                                Window(historyFloor, rawQuery.end)
+                            } else rawQuery
+                            val records = engine.connect.readWindow(type, query)
+                            if (type in goalMetrics) {
+                                rawForScore[type] = records
+                                availableGoalMetrics += type
+                            }
+                            summarize(type, range, records, ::resolveAppLabel)
+                        }
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { failure(e) }
+            }
+
+            // Read any enabled goal metrics that were not already fetched in the selected list.
+            for (type in goalMetrics) {
+                if (type in selected) continue
+                ensureActive()
+                try {
+                    val records = readRecordsRange(type, day, day, grants, hasHistory, historyFloor)
+                    if (records != null) {
+                        rawForScore[type] = records
+                        availableGoalMetrics += type
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* Leave unavailable so score weights normalize cleanly */ }
+            }
+
+            val totals = extractDailyTotals(listOf(day), rawForScore)[day] ?: DailyMetricTotals()
+            val score = scoreDay(day, totals, targets, availableGoalMetrics)
+            DayBoard(Board(day, data, false), score, hasHistory)
+        }
+
+    internal suspend fun readStreak(today: LocalDate, targets: ActivityTargets): StreakSummary =
+        withContext(Dispatchers.IO) {
+            val grants = try {
+                engine.connect.granted()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { return@withContext StreakSummary() }
+
+            val hasHistory = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY in grants
+            val historyFloor = Instant.now().minusSeconds(30L * 86400).plusSeconds(120)
+            val start = today.minusDays(29)
+            val dates = dateSequence(start, today)
+            val raw = mutableMapOf<Metric, List<androidx.health.connect.client.records.Record>>()
+            val available = mutableSetOf<Metric>()
+
+            for (kind in targets.enabledKinds()) {
+                ensureActive()
+                try {
+                    val records = readRecordsRange(kind.metric, start, today, grants, hasHistory, historyFloor)
+                    if (records != null) {
+                        raw[kind.metric] = records
+                        available += kind.metric
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* Ignore individual metric read error for streak */ }
+            }
+
+            val totals = extractDailyTotals(dates, raw)
+            val scores = dates.associateWith { d ->
+                scoreDay(d, totals[d] ?: DailyMetricTotals(), targets, available)
+            }
+            computeStreak(scores, today, targets.passScore)
+        }
+
+    internal suspend fun readPeriodStats(
+        mode: PeriodMode,
+        anchor: LocalDate,
+        selected: List<Metric>,
+        targets: ActivityTargets
+    ): PeriodStats = withContext(Dispatchers.IO) {
+        val today = LocalDate.now(SHANGHAI)
+        val (startDate, endDate) = when (mode) {
+            PeriodMode.WEEK -> weekRange(anchor)
+            PeriodMode.MONTH -> monthRange(YearMonth.from(anchor))
+            PeriodMode.DAY -> anchor to anchor
+        }
+        val (prevStart, prevEnd) = when (mode) {
+            PeriodMode.WEEK -> startDate.minusDays(7) to endDate.minusDays(7)
+            PeriodMode.MONTH -> monthRange(YearMonth.from(anchor).minusMonths(1))
+            PeriodMode.DAY -> anchor.minusDays(1) to anchor.minusDays(1)
+        }
+
         val grants = try {
             engine.connect.granted()
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
-            return@withContext Board(day, selected.associateWith { failure(e) }, false)
+            val issue = e.problem()
+            return@withContext PeriodStats(mode, startDate, endDate, loading = false, error = "${issue.code} · ${issue.help}")
         }
+
         val hasHistory = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY in grants
-        val data = selected.associateWith { type ->
-            ensureActive()
-            try {
-                if (HealthPermission.getReadPermission(type.target) !in grants) {
-                    Reading(caption = "待授权", error = "请在同步管理中授予 Health Connect 读取权限。")
-                } else {
-                    val rawQuery = if (type == Metric.SLEEP) Window(day.minusDays(1).dayRange().start, range.end) else range
-                    if (type.scale && !hasHistory && rawQuery.end <= historyFloor) {
-                        Reading(caption = "需历史权限", error = "查看 30 天前的体重或体脂需授予 Health Connect 历史读取权限。")
-                    } else {
-                        val query = if (type.scale && !hasHistory && rawQuery.start < historyFloor) {
-                            Window(historyFloor, rawQuery.end)
-                        } else rawQuery
-                        summarize(type, range, engine.connect.readWindow(type, query), ::resolveAppLabel)
+        val historyFloor = Instant.now().minusSeconds(30L * 86400).plusSeconds(120)
+        val historyLimited = !hasHistory && startDate.dayRange().start.isBefore(historyFloor)
+        val includePrevious = hasHistory || !prevStart.dayRange().start.isBefore(historyFloor)
+        val queryEnd = minOf(endDate, today)
+
+        val goalMetrics = ActivityGoalKind.entries.map { it.metric }.toSet()
+        val selectedSet = selected.toSet()
+        val raw = mutableMapOf<Metric, List<androidx.health.connect.client.records.Record>>()
+        val available = mutableSetOf<Metric>()
+
+        if (!queryEnd.isBefore(startDate)) {
+            for (metric in (goalMetrics + selectedSet)) {
+                ensureActive()
+                val rangeStart = if (metric in goalMetrics && includePrevious) prevStart else startDate
+                try {
+                    val records = readRecordsRange(metric, rangeStart, queryEnd, grants, hasHistory, historyFloor)
+                    if (records != null) {
+                        raw[metric] = records
+                        available += metric
                     }
-                }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { failure(e) }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* Keep other metrics intact */ }
+            }
         }
-        Board(day, data, false)
+
+        val allDates = if (includePrevious) dateSequence(prevStart, endDate) else dateSequence(startDate, endDate)
+        val allTotals = extractDailyTotals(allDates, raw)
+
+        buildPeriodStats(
+            mode = mode,
+            startDate = startDate,
+            endDate = endDate,
+            prevStart = prevStart,
+            prevEnd = prevEnd,
+            today = today,
+            allTotals = allTotals,
+            targets = targets,
+            selectedMetrics = selectedSet,
+            availableMetrics = available,
+            historyLimited = historyLimited,
+            includePrevious = includePrevious
+        )
     }
 
     fun checkDate() {
@@ -122,7 +293,7 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
         val version = try {
             app.packageManager.getPackageInfo("com.sec.android.app.shealth", 0).versionName ?: "已安装"
         } catch (_: PackageManager.NameNotFoundException) { "未发现" }
-        mutable.update { it.copy(version = version, shRead = emptySet(), hcAccess = emptySet(), background = false) }
+        mutable.update { it.copy(version = version, shRead = emptySet(), hcAccess = emptySet(), background = false, history = false) }
         val errors = mutableListOf<String>()
         try {
             val granted = engine.samsung.granted(Metric.entries)
@@ -137,7 +308,8 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
             val granted = engine.connect.granted()
             mutable.update { s -> s.copy(hc = "可用",
                 hcAccess = Metric.entries.filter { granted.containsAll(it.access) }.toSet(),
-                background = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in granted) }
+                background = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in granted,
+                history = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY in granted) }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             val issue = e.problem()

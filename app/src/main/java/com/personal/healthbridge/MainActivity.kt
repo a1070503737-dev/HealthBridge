@@ -167,7 +167,7 @@ class MainActivity : ComponentActivity() {
                 overlay = {
                     if (confirm > 0) AlertDialog(onDismissRequest = { confirm = 0 },
                         title = { Text(if (confirm == 1) "清理所选指标？" else "确认永久清除？") },
-                        text = { Text("全部日期的${s.selected.joinToString("、") { it.label }}。仅清除 HealthLink 写入的记录及相应映射，其他应用不受影响。") },
+                        text = { Text("全部日期的${s.selected.joinToString("、") { it.label }}。同时清除 AI 简报并关闭定时分析。仅清除 HealthLink 写入的记录及相应映射，其他应用不受影响。") },
                         confirmButton = { TextButton({
                             if (confirm == 1) confirm = 2 else { confirm = 0; model.clear() }
                         }) { Text(if (confirm == 1) "继续" else "永久清除") } },
@@ -205,6 +205,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (tab == 0) {
+                    item(key = "brief") {
+                        val latest by model.briefing.collectAsStateWithLifecycle()
+                        BriefCard(latest, openCoach, model::clearBrief, ready)
+                    }
                     item(key = "dashboard") { Dashboard(model, s, rows) { tab = 1 } }
                 }
                 if (tab == 1) {
@@ -337,7 +341,7 @@ class MainActivity : ComponentActivity() {
                     }
                     item(key = "coach") {
                         Panel("AI 运动与饮食建议") {
-                            Text("可选联网功能。只有确认发送后，所选健康摘要才会交给你配置的模型服务。", style = MaterialTheme.typography.bodyMedium)
+                            Text("手动分析逐次确认。定时分析需单独开启，启用后会自动发送已授权的指标摘要。", style = MaterialTheme.typography.bodyMedium)
                             Action("配置接口与分析", ready, openCoach)
                         }
                     }
@@ -353,7 +357,7 @@ class MainActivity : ComponentActivity() {
                     }
                     item(key = "cleanup") {
                         Panel("数据清理") {
-                            Text("清理会暂停自动同步，删除已选指标下 HealthLink 写入的全部日期记录。其他应用的数据保留。",
+                            Text("清理会暂停自动同步、关闭定时分析并清除 AI 简报，删除已选指标下 HealthLink 写入的全部日期记录。其他应用的数据保留。",
                                 style = MaterialTheme.typography.bodyMedium)
                             OutlinedButton({ confirm = 1 }, enabled = active, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                                 Text("清除 HealthLink 写入的数据", color = MaterialTheme.colorScheme.error)
@@ -384,7 +388,7 @@ class PrivacyActivity : ComponentActivity() {
                     Panel("HealthLink · 数据与隐私") {
                         Text("应用读取所选的心率、睡眠、步数、距离、消耗、基础代谢、血氧、运动、体重、体脂、血压和血糖，以原始时间写入 Health Connect。")
                         Text("读取目标用于本地看板、去重、核对和补写。体重与体脂会比对其他来源。开启定时任务后需要后台读取。历史读取用于恢复过去 30 天的记录。")
-                        Text("同步与看板在本机运行。可选的 AI 分析会在你确认后，将预览中的健康摘要和个人补充发送给你配置的模型服务商，服务方可能留存。测试连接仅发送固定测试语句。API 密钥由 Android Keystore 加密保护，配置可在 AI 分析页删除。")
+                        Text("同步与看板在本机运行。手动 AI 分析须预览并确认。定时分析默认关闭，单独授权后会自动向选定模型发送所选指标的每日摘要，不包含手填补充。服务方可能留存或计费。最新回复加密保存在本机，可在看板清除。测试连接仅发送固定测试语句。API 密钥由 Android Keystore 加密保护，配置可在 AI 分析页删除。")
                         Text("步数映射、同步状态与诊断仅保存在本机。可在设置中删除 HealthLink 写入的数据，或在系统与三星健康撤销权限。")
                         Button({ finish() }) { Text("返回") }
                     }

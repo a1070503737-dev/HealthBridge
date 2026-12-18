@@ -33,6 +33,12 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
         if (!local.busy && running) local.copy(busy = true, title = label.ifBlank { "后台同步中" })
         else local
     }.stateIn(viewModelScope, SharingStarted.Eagerly, mutable.value)
+    private val coach = CoachSettings(app)
+    internal val briefing = coach.updates().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BriefState())
+    internal fun clearBrief() = action("清除简报") {
+        withContext(Dispatchers.IO) { coach.eraseBrief() }
+        "已清除本机 AI 简报"
+    }
     val statuses = db.statuses().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val events = db.events().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private var date = Day.today()
@@ -207,6 +213,10 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
 
     fun clear() = action("清理所选数据") {
         if (state.value.auto) schedule(false, state.value.minutes)
+        withContext(Dispatchers.IO) {
+            setAdviceWork(app, null)
+            coach.eraseBrief()
+        }
         engine.clear(state.value.selected)
         mutable.update { it.copy(checked = null, source = null) }
         "已清理所选项目 · 自动同步已暂停"

@@ -10,7 +10,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import java.time.LocalDate
 
-internal enum class CoachPage { SETUP, OPTIONS, PREVIEW, ANSWER }
+internal enum class CoachPage { SETUP, OPTIONS, SCHEDULE, PREVIEW, ANSWER }
 
 internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
     private val settings = CoachSettings(app)
@@ -39,11 +39,56 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
         private set
     private var task: Job? = null
 
+    var plan by mutableStateOf<AdvicePlan?>(null)
+        private set
+    private var preparedDay = LocalDate.now(SHANGHAI)
+    private val appContext = app
+
+    fun permissionResult() {
+        status = "授权窗口已关闭。请核对发送范围并再次确认开启。"
+    }
+
+    fun schedule(weekday: Int, minutes: Int, request: (Set<String>) -> Unit) = run("检查定时分析权限") {
+        val recipient = target ?: throw CoachError("请先配置接口。")
+        if (picked.isEmpty() || !options.selected().containsAll(picked)) throw CoachError("请检查已选指标。")
+        val planToSet = AdvicePlan(java.util.UUID.randomUUID().toString(), weekday, minutes, week, goal, picked,
+            nextAnalysis(java.time.Instant.now(), weekday, minutes))
+        val missing = withContext(Dispatchers.IO) {
+            val granted = connect.granted()
+            if (HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND !in granted &&
+                !connect.supports(androidx.health.connect.client.HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND))
+                throw CoachError("此设备不支持健康连接后台读取，请使用手动分析。")
+            planToSet.permissions() - granted
+        }
+        if (missing.isNotEmpty()) {
+            request(missing)
+            return@run
+        }
+        withContext(Dispatchers.IO) { setAdviceWork(appContext, planToSet, recipient) }
+        plan = planToSet
+        status = "已开启定时分析，首次计划于 ${time(planToSet.firstAt)}。"
+        page = CoachPage.OPTIONS
+    }
+
+    fun stop() = run("正在关闭定时分析") {
+        withContext(Dispatchers.IO) { setAdviceWork(appContext, null) }
+        plan = null
+        status = "定时分析已关闭。"
+    }
+
     init {
         run("读取配置") {
             page = CoachPage.SETUP
             target = withContext(Dispatchers.IO) { settings.target() }
-            if (target != null) page = CoachPage.OPTIONS
+            if (target != null) {
+                page = CoachPage.OPTIONS
+                plan = withContext(Dispatchers.IO) { settings.plan() }
+                plan?.let {
+                    week = it.week
+                    goal = it.goal
+                    picked = it.metrics.intersect(available.toSet())
+                }
+            }
         }
     }
 
@@ -81,14 +126,23 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
 
     fun save(address: String, model: String, secret: String) = run("正在安全保存") {
         val value = ChatTarget.parse(address, model)
-        withContext(Dispatchers.IO) { settings.save(value, secret.trim()) }
+        if (!validToken(secret.trim())) throw CoachError("请核对 API 密钥格式。")
+        withContext(Dispatchers.IO) {
+            settings.save(value, secret.trim())
+            setAdviceWork(appContext, null)
+        }
+        plan = null
         target = value
         page = CoachPage.OPTIONS
         status = "已保存在本机，尚未发起请求。"
     }
 
     fun clear() = run("正在清除配置") {
-        withContext(Dispatchers.IO) { settings.clear() }
+        withContext(Dispatchers.IO) {
+            setAdviceWork(appContext, null)
+            settings.clear()
+        }
+        plan = null
         target = null
         note = ""
         preview = null
@@ -109,6 +163,7 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
         }
         if (snapshot.included.isEmpty())
             throw CoachError("没有可供分析的记录，未联网。请先同步或切换时段。\n" + snapshot.skipped.joinToString("、"))
+        preparedDay = today
         preview = snapshot
         page = CoachPage.PREVIEW
     }
@@ -139,6 +194,11 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
         }
         if (snapshot == null) status = "接口已返回有效正文。测试未携带健康数据。"
         else {
+            val report = Brief(System.currentTimeMillis(), preparedDay, week, goal, false, result)
+            try {
+                withContext(Dispatchers.IO) { settings.saveBrief(report, recipient) }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = "建议已返回，但未能保存到看板。" }
             answer = result
             page = CoachPage.ANSWER
             preview = null

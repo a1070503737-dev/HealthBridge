@@ -53,12 +53,14 @@ class AdvisorActivity : ComponentActivity() {
                             when (vm.page) {
                                 CoachPage.SETUP -> Setup(vm)
                                 CoachPage.OPTIONS -> OptionsPane(vm)
+                                CoachPage.SCHEDULE -> SchedulePane(vm)
                                 CoachPage.PREVIEW -> PreviewPane(vm)
                                 CoachPage.ANSWER -> {
                                     Panel("分析建议") {
                                         Text("${vm.goal.label}  ·  ${if (vm.week) "过去 7 个完整日" else "今天"}",
                                             color = MaterialTheme.colorScheme.primary)
-                                        Text("由模型生成，仅供生活方式参考，不能代替医疗评估。退出本页后不保存。", style = MaterialTheme.typography.bodySmall)
+                                        Text("由模型生成，仅供生活方式参考，不能代替医疗评估。仅最近一份回复加密保留在看板。", style = MaterialTheme.typography.bodySmall)
+                                        Feedback(vm)
                                         HorizontalDivider()
                                         SelectionContainer { Text(vm.answer, lineHeight = 26.sp) }
                                     }
@@ -74,7 +76,7 @@ class AdvisorActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Feedback(vm: AdvisorModel) {
+internal fun Feedback(vm: AdvisorModel) {
     if (vm.busy.isNotEmpty()) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
         Text(vm.busy)
@@ -84,7 +86,7 @@ private fun Feedback(vm: AdvisorModel) {
 }
 
 @Composable
-private fun Primary(text: String, enabled: Boolean, click: () -> Unit) {
+internal fun Primary(text: String, enabled: Boolean, click: () -> Unit) {
     Button(click, Modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = enabled) { Text(text) }
 }
 
@@ -98,7 +100,7 @@ private fun Setup(vm: AdvisorModel) {
     var token by remember(target) { mutableStateOf("") }
     var removing by remember { mutableStateOf(false) }
     Panel("OpenAI 兼容接口") {
-        Text("仅使用你信任的 HTTPS 服务。密钥由 Android Keystore 加密保护。保存不会联网。", style = MaterialTheme.typography.bodyMedium)
+        Text("仅使用你信任的 HTTPS 服务。密钥由 Android Keystore 加密保护。保存不会联网。重新保存会关闭定时分析并清除简报。", style = MaterialTheme.typography.bodyMedium)
         OutlinedTextField(address, { address = it.take(500) }, Modifier.fillMaxWidth(),
             enabled = ready, singleLine = true, label = { Text("接口地址") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -124,7 +126,7 @@ private fun Setup(vm: AdvisorModel) {
         }
     }
     if (removing) AlertDialog(onDismissRequest = { removing = false }, title = { Text("删除接口配置？") },
-        text = { Text("仅清除本机的接口配置与密钥，不会撤销服务商签发的密钥，也不会删除健康记录。") },
+        text = { Text("同时关闭定时分析并删除简报，清除本机的接口配置与密钥，不会撤销服务商签发的密钥，也不会删除健康记录。") },
         confirmButton = { TextButton({ removing = false; vm.clear() }) { Text("删除") } },
         dismissButton = { TextButton({ removing = false }) { Text("取消") } })
 }
@@ -133,7 +135,8 @@ private fun Setup(vm: AdvisorModel) {
 private fun OptionsPane(vm: AdvisorModel) {
     val ready = vm.busy.isEmpty()
     val target = vm.target ?: return
-    Panel("本次分析") {
+    ScheduleAccess(vm)
+    Panel("分析选项") {
         Text("时间范围")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(false, true).forEach { week ->
@@ -160,8 +163,8 @@ private fun OptionsPane(vm: AdvisorModel) {
         OutlinedTextField(vm.note, { vm.note = it.take(500) }, Modifier.fillMaxWidth(),
             label = { Text("饮食与训练补充（可选）") }, enabled = ready, minLines = 2, maxLines = 5,
             placeholder = { Text("例如今天吃了什么、食物过敏、每周能训练几次") })
-        Text("不会自动读取饮食日志。补充内容将随摘要发送，请勿填写身份信息或密钥。", style = MaterialTheme.typography.bodySmall)
-        if (!vm.testFeedback) Feedback(vm)
+        Text("手填内容仅随手动分析发送。定时分析不含这些内容，也不会读取饮食日志。", style = MaterialTheme.typography.bodySmall)
+        if (!vm.testFeedback && vm.status.isBlank()) Feedback(vm)
         Primary("生成本地预览", ready && vm.picked.isNotEmpty(), vm::prepare)
     }
     Panel("当前模型") {
@@ -182,7 +185,7 @@ private fun PreviewPane(vm: AdvisorModel) {
     Panel("确认发送范围") {
         Text(recipient.model, fontWeight = FontWeight.Bold)
         Text(recipient.endpoint, style = MaterialTheme.typography.bodyMedium)
-        Text("下方摘要和分析指令将直接发给此地址。服务商可能保留内容或收取费用。没有自动上传。")
+        Text("下方摘要和分析指令将直接发给此地址。服务商可能保留内容或收取费用。最新回复会加密保存在看板，定时分析需另行开启。")
         if (snapshot.skipped.isNotEmpty())
             Text("未发送 · " + snapshot.skipped.joinToString("、"), style = MaterialTheme.typography.bodySmall)
     }

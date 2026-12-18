@@ -1,4 +1,4 @@
-# HealthLink 0.4.0 验证报告
+# HealthLink 0.4.1 验证报告
 
 ## 已执行的检查
 
@@ -7,18 +7,22 @@
 | 构建 | Linux x86_64，Corretto 21，Gradle 8.14.3，AGP 8.13.2，Kotlin 2.3.10，KSP 2.3.16，Android SDK 36，minSdk 29 |
 | 依赖 | 官方 Samsung Health Data SDK 1.1.0，AndroidX Health Connect 1.1.0，Room 2.8.5，WorkManager 2.11.2 |
 | 最终命令 | `gradle --offline --console=plain testDebugUnitTest assembleDebug lintDebug`，BUILD SUCCESSFUL |
-| JVM | StepsTest 10 项、SyncTest 19 项、DashboardTest 8 项和 AdviceTest 10 项，合计 47 项，0 失败、0 错误、0 跳过 |
+| JVM | StepsTest 10 项、SyncTest 19 项、DashboardTest 8 项、AdviceTest 10 项和 BriefTest 7 项，合计 54 项，0 失败、0 错误、0 跳过 |
 | SQLite | 从 Room v1 JSON 建库，执行应用内迁移 SQL，再与 v2 表结构比对，旧映射和事件保留。未在 Android 设备打开数据库 |
 | Android Lint | 0 错误、0 代码/资源警告（仅 7 条依赖更新提示） |
-| APK | com.personal.healthbridge，versionCode 7，Debug，36,659,868 字节。默认名称与中文名称均为 HealthLink。签名与 0.3.3 相同，zipalign、DEX 和压缩包校验通过 |
-| 权限 | 12 项读写及历史、后台读取已声明，新增 INTERNET 用于按需调用模型接口，禁止明文 HTTP |
+| APK | com.personal.healthbridge，versionCode 8，Debug，36,921,408 字节。默认名称与中文名称均为 HealthLink。签名与 0.4.0 相同，zipalign、DEX 和压缩包校验通过 |
+| 权限 | 12 项读写及历史、后台读取已声明，沿用 INTERNET 用于手动及已授权的定时分析，禁止明文 HTTP |
 | 设备 | 当前 ADB 未发现授权真机，未调用真实设备的三星服务及 Health Connect |
 
-APK SHA-256 为 `c8c91bd70aed7c908851b89116cda7da8a7c893f859735187edee394553c4c38`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。未构建正式发布签名版。
+APK SHA-256 为 `3ca929f6a07b0e60ed4654afd73b0940ebde07610024180e289cdb25c82c1f4e`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。未构建正式发布签名版。
 
 ## 本版范围与限制
 
-基于 0.3.3 源码，保留签名选项及 kotlin-parcelize。更名为 HealthLink 并使用新图标。可选 AI 功能单独读取 Health Connect，按天汇总，只允许手动确认发送。
+基于 0.4.0 源码，新增看板 AI 简报、最新回复加密保存及可单独授权的 WorkManager 定时任务。手动分析仍需逐次确认。定时分析默认关闭，只发送所选指标的日汇总、分析目标与指令。
+
+BriefTest 覆盖上海时间跨年、每天和每周的时间计算、延期后重新对齐、计划替换和发送时段防重、读取权限与指标停用、计划和回复的序列化、三行解析与非标准格式回退。单元测试没有在设备上执行 WorkManager 或 Android Keystore。
+
+真机待验项目包括首次授权后开启、待机和重启后的计划执行、网络延迟、关闭计划后不再发送、覆盖升级、清除简报与撤销授权。请使用可信模型端核对请求次数，勿为验证向第三方发送身份信息。
 
 AdviceTest 在本机 JVM 检查地址与凭据格式、缺失授权、摘要数据范围、时间窗口、跨夜睡眠、运动标题排除、请求体一致性及错误处理。使用测试连接对象核对 POST、鉴权、无缓存、重定向拦截与返回解析，不经过真实模型服务。
 
@@ -35,7 +39,7 @@ DashboardTest 覆盖 12 项汇总与单位、空数据、状态分类、上海�
 3. 选有历史数据的日期，核对心率、睡眠、活动、运动中文名和身体测量。来回切换日期和刷新，确认 Health Connect 没有新增写入，空白日期无虚构零值。
 4. 验证取消读取权限、同步失败、后台同步进行中状态展示与跨零点后显示，确定状态和所选日数据没有混淆。
 
-## 0.4.0 逐项真机状态
+## 0.4.1 逐项真机状态
 
 | 数据 | 真机证据 | 验收标准 |
 | --- | --- | --- |

@@ -125,54 +125,45 @@ internal fun SyncHub(
         SyncSectionSwitcher(section, onSectionChange)
 
         if (section == SyncSection.CONFIG) {
-            Panel("定时与补写") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("自动同步", Modifier.weight(1f))
-                    Switch(state.auto, { onSchedule(it, state.minutes) }, enabled = ready)
+            val missingSamsung = state.selected.count { it !in state.shRead }
+            val missingConnect = state.selected.count { it !in state.hcAccess }
+            if (missingSamsung + missingConnect > 0 || (state.auto && !state.background)) {
+                Panel("完成授权") {
+                    Text("请在两个来源中选择相同指标，避免同时开启其他步数同步工具。",
+                        style = fonts.bodySmall, color = colors.onSurfaceVariant)
+                    if (missingSamsung > 0) Action("连接三星健康 · $missingSamsung 项待授权", active, onRequestSamsung)
+                    if (missingConnect > 0 || (state.auto && !state.background))
+                        Action(if (missingConnect == 0) "允许后台读取" else "连接 Health Connect · $missingConnect 项待授权",
+                            active, onRequestConnect)
                 }
-                var menu by remember { mutableStateOf(false) }
-                Box {
-                    Action("同步周期   ${syncPeriodText(state.minutes)}   ▾", ready) { menu = true }
-                    DropdownMenu(menu, { menu = false }) {
-                        Options.intervals.forEach { mins ->
-                            DropdownMenuItem(text = { Text(syncPeriodText(mins)) }, onClick = {
-                                onSchedule(state.auto, mins)
-                                menu = false
-                            })
+            }
+            Column(Modifier.fillMaxWidth().glassPanel().animateContentSize().padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("自动同步", fontWeight = FontWeight.SemiBold)
+                        Text(if (state.auto) "约每 ${syncPeriodText(state.minutes)}，系统节电可能延后" else "开启后约每 ${syncPeriodText(state.minutes)} 同步一次",
+                            style = fonts.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    Switch(state.auto, { onSchedule(it, state.minutes) }, enabled = ready && (state.auto || active))
+                }
+                if (state.auto) {
+                    if (!state.background) Text("还需后台读取权限，未授权时请手动同步。", color = colors.error, style = fonts.bodySmall)
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        TextButton({ menu = true }, enabled = ready) { Text("调整间隔  ·  ${syncPeriodText(state.minutes)}  ▾") }
+                        DropdownMenu(menu, { menu = false }) {
+                            Options.intervals.forEach { mins ->
+                                DropdownMenuItem(text = { Text(syncPeriodText(mins)) }, onClick = {
+                                    onSchedule(true, mins)
+                                    menu = false
+                                })
+                            }
                         }
                     }
                 }
-                if (state.auto && !state.background) {
-                    Text(
-                        "请重新请求 Health Connect 授权，允许后台读取。系统不支持时请手动同步。",
-                        color = colors.error,
-                        style = fonts.bodySmall
-                    )
-                }
-                Text(
-                    "系统可能延迟执行。若受 One UI 限制，请在应用信息的电池设置中允许后台活动。",
-                    style = fonts.bodySmall,
-                    color = colors.onSurfaceVariant
-                )
-                Action("重新核对并补写最近 30 天", active) { onSync(true) }
             }
-
-            Panel("数据源与权限") {
-                Text(
-                    "先在下方选择指标，再授权两端。首次同步请保持前台，避免同时开启三星原生步数同步。",
-                    style = fonts.bodySmall,
-                    color = colors.onSurfaceVariant
-                )
-                Field("三星健康", state.version)
-                Field("三星 SDK", state.sdk)
-                Field("Health Connect", state.hc)
-                Field("后台读取", if (state.background) "已授权" else "未授权或不可用")
-                Action("请求三星健康授权", active, onRequestSamsung)
-                Action("请求 Health Connect 授权", active, onRequestConnect)
-                TextButton(onDetect, enabled = ready) { Text("重新检测运行环境") }
-            }
-
-            Panel("选择同步指标") {
+            Fold(R.drawable.adjust, "同步指标", "已选择 ${state.selected.size} 项 · ${state.readyMetrics().size} 项已就绪") {
                 Text(
                     "开关控制同步与看板显示。关闭不会删除已写入的记录。",
                     style = fonts.bodySmall,
@@ -193,6 +184,16 @@ internal fun SyncHub(
                         Switch(type in state.selected, { onEnableMetric(type, it) }, enabled = ready)
                     }
                 }
+            }
+            Fold(R.drawable.history, "历史补写与权限", "补写最近 30 天 · 检查连接") {
+                Action("核对并补写最近 30 天", active) { onSync(true) }
+                Field("三星健康", state.version)
+                Field("三星 SDK", state.sdk)
+                Field("Health Connect", state.hc)
+                Field("后台读取", if (state.background) "已授权" else "未授权或不可用")
+                Action("三星健康授权", active, onRequestSamsung)
+                Action("Health Connect 授权", active, onRequestConnect)
+                TextButton(onDetect, enabled = ready) { Text("重新检测运行环境") }
             }
         } else {
             val filteredMetrics = remember(filter, state.selected, statusByMetric) {

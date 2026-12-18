@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -151,8 +152,10 @@ class MainActivity : ComponentActivity() {
             val events by model.events.collectAsStateWithLifecycle()
             val targets by model.targets.collectAsStateWithLifecycle()
             val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+            var pendingAuto by rememberSaveable { mutableStateOf(false) }
             val hc = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
-                model.detect()
+                model.detect(enableAutoIfGranted = pendingAuto)
+                pendingAuto = false
             }
             val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) {
                 it?.let(model::export)
@@ -169,6 +172,13 @@ class MainActivity : ComponentActivity() {
             val openCoach = { startActivity(Intent(this, AdvisorActivity::class.java)) }
             val ready = !s.busy
             val active = ready && s.selected.isNotEmpty()
+            var browseOnly by rememberSaveable { mutableStateOf(false) }
+            val first = needsSetup(s.selected, rows) && !browseOnly
+            val openSync = { syncSection = SyncSection.CONFIG; tab = 2 }
+            val samsung: () -> Unit = { lifecycleScope.launch { model.samsungPermission(this@MainActivity) } }
+            val connect = { model.requestConnect { hc.launch(it) } }
+            val last = rows.filter { row -> s.selected.any { it.name == row.metric } }.maxOfOrNull { it.attempted }
+            BackHandler(enabled = tab != 0 && confirm == 0 && !editingGoals) { tab = 0 }
 
             LaunchedEffect(lifecycle) {
                 while (lifecycle == Lifecycle.State.RESUMED) {
@@ -203,23 +213,23 @@ class MainActivity : ComponentActivity() {
             ) {
                 item(key = "header") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Image(painterResource(R.drawable.bridge), null, Modifier.size(42.dp))
+                        if (tab == 0) Image(painterResource(R.drawable.bridge), null, Modifier.size(40.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(listOf("健康看板", "统计看板", "同步与记录", "设置")[tab], fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                            Text(listOf("今日概览   ·   上海时间", "活动目标   ·   日 / 周 / 月评分",
-                                "三星健康   →   Health Connect", "更新、外观、AI 与隐私")[tab],
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(listOf("HealthLink", "活动统计", "健康同步", "设置")[tab],
+                                fontSize = if (tab == 0) 23.sp else 27.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold)
+                            Text(when (tab) {
+                                0 -> if (last == null) "你的健康看板" else "上次同步  ${shortTime(last)}"
+                                1 -> "查看目标进度与变化"
+                                2 -> "三星健康   →   Health Connect"
+                                else -> "HealthLink  ·  v${BuildConfig.VERSION_NAME}"
+                            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (tab == 0) {
+                        if (tab == 0 && !first) {
                             FilledTonalIconButton(onClick = { model.sync(false) }, enabled = active) {
-                                Icon(painterResource(R.drawable.ic_sync), "立即同步", Modifier.size(20.dp))
+                                Icon(painterResource(R.drawable.ic_sync), "立即同步", Modifier.size(21.dp))
                             }
-                            FilledTonalButton(onClick = openCoach, enabled = ready,
-                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp)) {
-                                Icon(painterResource(R.drawable.ic_sparkle), null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("AI 分析")
+                            FilledTonalIconButton(onClick = openCoach, enabled = ready) {
+                                Icon(painterResource(R.drawable.ic_sparkle), "AI 分析", Modifier.size(21.dp))
                             }
                         }
                         if (tab == 1) {
@@ -232,7 +242,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                if (s.busy || s.detail.isNotEmpty() || tab == 2 ||
+                if (s.busy || (tab == 2 && (s.detail.isNotEmpty() || !s.title.startsWith("已就绪"))) ||
                     (tab == 3 && (s.title.contains("清理") || s.title.contains("日志")))) {
                     item(key = "banner") {
                         Surface(Modifier.glassPanel(), color = Color.Transparent, shape = RoundedCornerShape(24.dp)) {
@@ -240,7 +250,7 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(s.title, fontWeight = FontWeight.SemiBold)
                                 if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                                if (s.detail.isNotEmpty()) SelectionContainer { Text(s.detail, style = MaterialTheme.typography.bodyMedium) }
+                                if (tab != 0 && s.detail.isNotEmpty()) SelectionContainer { Text(s.detail, style = MaterialTheme.typography.bodyMedium) }
                             }
                         }
                     }
@@ -252,11 +262,17 @@ class MainActivity : ComponentActivity() {
                             Action("HealthLink v$version 可更新  ·  前往设置", true) { tab = 3 }
                         }
                     }
-                    item(key = "brief") {
-                        val latest by model.briefing.collectAsStateWithLifecycle()
-                        BriefCard(latest, openCoach, model::clearBrief, ready)
+                    if (s.detail.isNotEmpty() && !s.busy && !first) item(key = "sync_problem") {
+                        Action("连接需要检查 · 前往同步页", true, openSync)
                     }
-                    item(key = "dashboard") {
+                    if (first) item(key = "start") {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            QuickStart(s, samsung, connect, model::firstSync, openSync, { model.detect() })
+                            TextButton({ browseOnly = true }, Modifier.align(Alignment.CenterHorizontally)) {
+                                Text("先查看本机数据")
+                            }
+                        }
+                    } else item(key = "dashboard") {
                         Dashboard(
                             model = model,
                             state = s,
@@ -268,7 +284,8 @@ class MainActivity : ComponentActivity() {
                                 statsMode = PeriodMode.DAY
                                 tab = 1
                             },
-                            onOpenSync = { tab = 2 }
+                            onOpenSync = openSync,
+                            openCoach = openCoach
                         )
                     }
                 }
@@ -303,10 +320,17 @@ class MainActivity : ComponentActivity() {
                             events = events,
                             section = syncSection,
                             onSectionChange = { syncSection = it },
-                            onRequestSamsung = { lifecycleScope.launch { model.samsungPermission(this@MainActivity) } },
-                            onRequestConnect = { model.requestConnect { hc.launch(it) } },
-                            onDetect = model::detect,
-                            onSchedule = model::schedule,
+                            onRequestSamsung = samsung,
+                            onRequestConnect = connect,
+                            onDetect = { model.detect() },
+                            onSchedule = { enabled, minutes ->
+                                if (enabled && !s.auto && !s.background) {
+                                    model.requestConnect(forAuto = true) {
+                                        pendingAuto = true
+                                        hc.launch(it)
+                                    }
+                                } else model.schedule(enabled, minutes)
+                            },
                             onSync = model::sync,
                             onEnableMetric = model::enable,
                             onReadSteps = model::read,
@@ -317,27 +341,38 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (tab == 3) {
-                    item(key = "updates") { UpdatePanel(updater) }
-                    item(key = "appearance") {
-                        Panel("偏好与外观") {
-                            Field("深色模式", "跟随系统")
-                            if (Build.VERSION.SDK_INT >= 31) Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("使用系统动态颜色", Modifier.weight(1f))
-                                Switch(dynamic, { dynamic = it; prefs.edit { putBoolean("dynamic", it) } })
-                            }
-                            HorizontalDivider()
-                            Field("活动目标达标线", "${targets.passScore} 分 · 已启 ${targets.enabledKinds().size}/4 项")
-                            Action("调整活动目标与达标线", ready) { editingGoals = true }
+                    item(key = "everyday") {
+                        val latest by model.briefing.collectAsStateWithLifecycle()
+                        Column(Modifier.glassPanel().padding(horizontal = 14.dp, vertical = 7.dp)) {
+                            SettingsRow(R.drawable.ic_sync, "同步与权限",
+                                if (s.auto) "每 ${s.minutes} 分钟 · 已选 ${s.selected.size} 项" else "手动同步 · 已选 ${s.selected.size} 项",
+                                openSync)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(.5f))
+                            SettingsRow(R.drawable.stats, "活动目标",
+                                Routine.entries.find { it.targets == targets }?.let { "${it.label}计划 · ${fmtNumber(targets.stepsTarget)} 步" }
+                                    ?: "自定义 · ${targets.enabledKinds().size} 项目标",
+                                { editingGoals = true }, ready)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(.5f))
+                            SettingsRow(R.drawable.ic_sparkle, "AI 建议与晨报",
+                                latest.plan?.let { "${it.label} · ${it.goal.label}" } ?: "可选 · 按昨天的记录规划今天",
+                                openCoach, ready)
                         }
                     }
-                    item(key = "coach") {
-                        Panel("AI 运动与饮食建议") {
-                            Text("手动分析逐次确认。定时分析需单独开启，启用后会自动发送已授权的指标摘要。", style = MaterialTheme.typography.bodyMedium)
-                            Action("配置接口与分析", ready, openCoach)
+                    item(key = "updates") { UpdatePanel(updater) }
+                    item(key = "appearance") {
+                        if (Build.VERSION.SDK_INT >= 31) {
+                            Row(Modifier.fillMaxWidth().glassPanel().padding(horizontal = 18.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("跟随壁纸配色", fontWeight = FontWeight.Medium)
+                                    Text("深色模式跟随系统", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(dynamic, { dynamic = it; prefs.edit { putBoolean("dynamic", it) } })
+                            }
                         }
                     }
                     item(key = "privacy_data") {
-                        Panel("隐私与数据管理") {
+                        Fold(R.drawable.settings, "隐私与数据", "诊断日志、截图与清理") {
                             Field("应用内截图", "已允许")
                             Text("截图和录屏可能包含健康数据，分享前请遮盖个人信息。", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -357,7 +392,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     item(key = "about") {
-                        Panel("关于 HealthLink") {
+                        Fold(R.drawable.bridge, "关于 HealthLink", "v${BuildConfig.VERSION_NAME}  ·  上海时间") {
                             Field("应用版本", "v${BuildConfig.VERSION_NAME}")
                             Field("Samsung Health Data SDK", "1.1.0")
                             Field("时区", "Asia/Shanghai")

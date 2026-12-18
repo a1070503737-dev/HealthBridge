@@ -97,118 +97,6 @@ internal fun PeriodModeSwitcher(mode: PeriodMode, onSelect: (PeriodMode) -> Unit
 }
 
 @Composable
-internal fun CompactScoreStrip(
-    date: LocalDate,
-    today: LocalDate,
-    score: DailyScore?,
-    streak: StreakSummary,
-    targets: ActivityTargets,
-    loading: Boolean,
-    onOpenStats: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val fonts = MaterialTheme.typography
-    val grade = score?.grade ?: ScoreGrade.NONE
-    val gradeColor = grade.tint()
-    val enabled = targets.enabledKinds()
-    val track = colors.onSurface.copy(alpha = .09f)
-    val targetFraction = ((score?.score ?: 0) / 100f).coerceIn(0f, 1f)
-    val sweep by animateFloatAsState(
-        targetValue = targetFraction * 360f,
-        animationSpec = tween(durationMillis = 420),
-        label = "紧凑评分进度"
-    )
-
-    Surface(
-        onClick = onOpenStats,
-        shape = RoundedCornerShape(24.dp),
-        color = Color.Transparent,
-        modifier = Modifier.fillMaxWidth().glassPanel()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize().padding(3.dp)) {
-                    val stroke = Stroke(4.5.dp.toPx(), cap = StrokeCap.Round)
-                    drawCircle(track, style = stroke)
-                    if (score?.score != null && sweep > 0f) {
-                        drawArc(
-                            color = gradeColor,
-                            startAngle = -90f,
-                            sweepAngle = sweep.coerceAtLeast(4f),
-                            useCenter = false,
-                            style = stroke
-                        )
-                    }
-                }
-                Text(
-                    text = score?.score?.toString() ?: "—",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (score?.score != null) gradeColor else colors.onSurfaceVariant
-                )
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = if (date == today) "今日活动评分" else "${date.format(monthDayFmt)}活动评分",
-                        style = fonts.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (score?.score != null) {
-                        Text(
-                            text = grade.label,
-                            modifier = Modifier
-                                .background(gradeColor.copy(alpha = .14f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                            style = fonts.labelSmall,
-                            color = gradeColor,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-                val summary = when {
-                    enabled.isEmpty() -> "未启用活动目标 · 点此配置"
-                    loading && score == null -> "正在计算活动评分…"
-                    else -> {
-                        val closed = "已达标 ${score?.closedCount ?: 0}/${score?.activeCount ?: enabled.size} 项"
-                        val tail = if (streak.current > 0) "连续达标 ${streak.current} 天" else "达标线 ${targets.passScore} 分"
-                        "$closed  ·  $tail"
-                    }
-                }
-                Text(
-                    text = summary,
-                    style = fonts.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "统计",
-                    style = fonts.labelMedium,
-                    color = colors.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Icon(painterResource(R.drawable.ic_right), "查看统计看板", Modifier.size(16.dp), tint = colors.primary)
-            }
-        }
-    }
-}
-
-@Composable
 internal fun DailyScoreBreakdownCard(
     date: LocalDate,
     today: LocalDate,
@@ -632,118 +520,129 @@ internal fun GoalSettingsSheet(
                 Text("活动目标与评分", style = fonts.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = { draft = ActivityTargets() }) { Text("恢复默认") }
             }
-            Text(
-                "每日综合分按已启用目标的完成度加权计算（步数 30% · 消耗 25% · 运动 25% · 睡眠 20%，关闭某项时自动归一至 100 分）。单项超出 100% 不溢出。",
-                style = fonts.bodySmall,
-                color = colors.onSurfaceVariant
-            )
+            var custom by remember { mutableStateOf(Routine.entries.none { it.targets == targets }) }
+            val preset = Routine.entries.find { it.targets == draft }
+            Text("选择适合自己节奏的计划，保存后即可使用。", style = fonts.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Routine.entries.forEach { routine ->
+                    FilterChip(selected = preset == routine,
+                        onClick = { draft = routine.targets; custom = false },
+                        label = { Text(routine.label) })
+                }
+            }
+            Text(preset?.summary() ?: "自定义目标 · 已启用 ${draft.enabledKinds().size} 项",
+                style = fonts.bodyMedium, color = colors.primary)
+            TextButton({ custom = !custom }) { Text(if (custom) "收起详细设置" else "单独调整目标和分数") }
+            if (custom) {
+                Text("步数 30% · 消耗 25% · 运动 25% · 睡眠 20%。未启用或无权限的项目不计入评分。",
+                    style = fonts.bodySmall, color = colors.onSurfaceVariant)
+                val enabledCount = draft.enabledKinds().size
+                ActivityGoalKind.entries.forEach { kind ->
+                    val enabled = draft.isEnabled(kind)
+                    val target = draft.targetFor(kind)
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = colors.surfaceContainerLow.copy(alpha = .75f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                MetricIcon(kind.metric)
+                                Column(Modifier.weight(1f)) {
+                                    Text(kind.label, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = if (enabled) "每日目标 ${formatGoalTarget(kind, target)} · 权重 ${kind.weight}%"
+                                        else "已关闭，不计入评分",
+                                        style = fonts.bodySmall,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = enabled,
+                                    onCheckedChange = { checked ->
+                                        if (checked || enabledCount > 1) {
+                                            draft = draft.withEnabled(kind, checked)
+                                        }
+                                    }
+                                )
+                            }
+                            if (enabled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { draft = draft.withTarget(kind, target - kind.step) },
+                                        enabled = target > kind.minTarget,
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                    ) { Text("−", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                                    Text(
+                                        text = formatGoalTarget(kind, target),
+                                        modifier = Modifier.weight(1f),
+                                        textAlign = TextAlign.Center,
+                                        style = fonts.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    OutlinedButton(
+                                        onClick = { draft = draft.withTarget(kind, target + kind.step) },
+                                        enabled = target < kind.maxTarget,
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                    ) { Text("+", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    kind.presets.forEach { preset ->
+                                        FilterChip(
+                                            selected = target == preset,
+                                            onClick = { draft = draft.withTarget(kind, preset) },
+                                            label = {
+                                                Text(
+                                                    if (kind == ActivityGoalKind.SLEEP) formatMinutesHM(preset.toDouble(), compact = true) + "h"
+                                                    else fmtNumber(preset, "#,##0")
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
-            val enabledCount = draft.enabledKinds().size
-            ActivityGoalKind.entries.forEach { kind ->
-                val enabled = draft.isEnabled(kind)
-                val target = draft.targetFor(kind)
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = colors.surfaceContainerLow.copy(alpha = .75f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MetricIcon(kind.metric)
-                            Column(Modifier.weight(1f)) {
-                                Text(kind.label, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    text = if (enabled) "每日目标 ${formatGoalTarget(kind, target)} · 权重 ${kind.weight}%"
-                                    else "已关闭，不计入评分",
-                                    style = fonts.bodySmall,
-                                    color = colors.onSurfaceVariant
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("达标分数线", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "单日综合分达到或超过该分数即记为「达标日」，用于计算连续达标天数。",
+                            style = fonts.bodySmall,
+                            color = colors.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(70, 75, 80, 85, 90).forEach { threshold ->
+                                FilterChip(
+                                    selected = draft.passScore == threshold,
+                                    onClick = { draft = draft.copy(passScore = threshold) },
+                                    label = { Text("$threshold 分") }
                                 )
-                            }
-                            Switch(
-                                checked = enabled,
-                                onCheckedChange = { checked ->
-                                    if (checked || enabledCount > 1) {
-                                        draft = draft.withEnabled(kind, checked)
-                                    }
-                                }
-                            )
-                        }
-                        if (enabled) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { draft = draft.withTarget(kind, target - kind.step) },
-                                    enabled = target > kind.minTarget,
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                                ) { Text("−", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-                                Text(
-                                    text = formatGoalTarget(kind, target),
-                                    modifier = Modifier.weight(1f),
-                                    textAlign = TextAlign.Center,
-                                    style = fonts.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                OutlinedButton(
-                                    onClick = { draft = draft.withTarget(kind, target + kind.step) },
-                                    enabled = target < kind.maxTarget,
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                                ) { Text("+", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                kind.presets.forEach { preset ->
-                                    FilterChip(
-                                        selected = target == preset,
-                                        onClick = { draft = draft.withTarget(kind, preset) },
-                                        label = {
-                                            Text(
-                                                if (kind == ActivityGoalKind.SLEEP) formatMinutesHM(preset.toDouble(), compact = true) + "h"
-                                                else fmtNumber(preset, "#,##0")
-                                            )
-                                        }
-                                    )
-                                }
                             }
                         }
                     }
                 }
-            }
 
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = colors.surfaceContainerLow.copy(alpha = .75f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("达标分数线", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "单日综合分达到或超过该分数即记为「达标日」，用于计算连续达标天数。",
-                        style = fonts.bodySmall,
-                        color = colors.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(70, 75, 80, 85, 90).forEach { threshold ->
-                            FilterChip(
-                                selected = draft.passScore == threshold,
-                                onClick = { draft = draft.copy(passScore = threshold) },
-                                label = { Text("$threshold 分") }
-                            )
-                        }
-                    }
-                }
             }
-
             Button(
                 onClick = { onSave(draft); onDismiss() },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)

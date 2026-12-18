@@ -177,10 +177,10 @@ private fun MetricCard(metric: Metric, check: Check, reading: Reading, modifier:
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MetricIcon(metric)
-                Spacer(Modifier.weight(1f))
-                CheckLabel(check)
+                Spacer(Modifier.width(8.dp))
+                Text(metric.label, Modifier.weight(1f), style = fonts.titleSmall, fontWeight = FontWeight.SemiBold)
+                if (check == Check.FAILED) Box(Modifier.size(7.dp).background(colors.error, CircleShape))
             }
-            Text(metric.label, style = fonts.titleSmall, fontWeight = FontWeight.SemiBold)
             Value(reading)
             if (reading.hourly.isNotEmpty()) HourBars(reading.hourly, metric.accent(), 25)
             Spacer(Modifier.weight(1f))
@@ -297,7 +297,8 @@ internal fun Dashboard(
     dayEpoch: Long,
     onDayChange: (Long) -> Unit,
     onOpenStats: () -> Unit,
-    onOpenSync: () -> Unit
+    onOpenSync: () -> Unit,
+    openCoach: () -> Unit
 ) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val targets by model.targets.collectAsStateWithLifecycle()
@@ -314,9 +315,7 @@ internal fun Dashboard(
     val syncStamp = remember(state.selected, statuses) {
         state.selected.map { statuses[it.name]?.attempted }
     }
-    val lastSync = remember(state.selected, statuses) {
-        state.selected.mapNotNull { statuses[it.name]?.attempted }.maxOrNull()
-    }
+    var showAll by rememberSaveable { mutableStateOf(false) }
     val failedCount = remember(checks) { checks.values.count { it == Check.FAILED } }
     var board by remember(date, state.selected) { mutableStateOf(Board(date)) }
     var dayScore by remember(date, state.selected, targets) { mutableStateOf<DailyScore?>(null) }
@@ -341,15 +340,12 @@ internal fun Dashboard(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        CompactScoreStrip(
-            date = date,
-            today = today,
-            score = dayScore,
-            streak = streak,
-            targets = targets,
-            loading = board.loading,
-            onOpenStats = onOpenStats
-        )
+        DateControl(date, today, minDate, Modifier.fillMaxWidth().glassPanel()) { onDayChange(it.toEpochDay()) }
+        DayOverview(date, today, dayScore, streak, targets, board.loading, onOpenStats)
+        if (date == today) {
+            val latest by model.briefing.collectAsStateWithLifecycle()
+            BriefCard(latest, openCoach, model::clearBrief, !state.busy)
+        }
 
         if (state.selected.isEmpty() || checks.values.all { it == Check.PENDING } || board.readings.values.any { it.error != null }) {
             Action("前往同步与授权", !state.busy, onOpenSync)
@@ -357,12 +353,11 @@ internal fun Dashboard(
 
         if (state.selected.isNotEmpty()) {
             Column {
-                DateControl(date, today, minDate, Modifier.fillMaxWidth()) { onDayChange(it.toEpochDay()) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("健康指标  ·  ${state.selected.size} 项", style = fonts.titleMedium, fontWeight = FontWeight.Bold)
-                        val syncHint = if (lastSync == null) "尚未同步" else "最近同步 ${shortTime(lastSync)}"
-                        Text(syncHint, style = fonts.bodySmall, color = colors.onSurfaceVariant)
+                        Text("健康指标", style = fonts.titleLarge, fontWeight = FontWeight.Bold)
+                        if (!board.loading) Text("当天 ${board.readings.values.count { it.value != "—" && it.error == null }} 项有记录",
+                            style = fonts.bodySmall, color = colors.onSurfaceVariant)
                     }
                     if (failedCount > 0) {
                         TextButton(onClick = onOpenSync) {
@@ -376,10 +371,12 @@ internal fun Dashboard(
                 if (board.loading && !state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             fun reading(m: Metric) = board.readings[m] ?: Reading(caption = if (state.busy) "等待操作完成" else "正在读取")
+            val ordered = orderedMetrics(state.selected, board.readings)
+            val visible = if (showAll) ordered else ordered.take(6)
             BoxWithConstraints(Modifier.fillMaxWidth().animateContentSize()) {
                 val columns = if (maxWidth < 316.dp || LocalDensity.current.fontScale > 1.18f) 1 else 2
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    state.selected.chunked(columns).forEach { line ->
+                    visible.chunked(columns).forEach { line ->
                         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             line.forEach { metric ->
                                 MetricCard(metric, checks.getValue(metric), reading(metric), Modifier.weight(1f).fillMaxHeight()) {
@@ -391,7 +388,8 @@ internal fun Dashboard(
                     }
                 }
             }
-            Text("数据来自本机 Health Connect。体重和体脂包含其他应用写入的记录，其他指标仅显示 HealthLink 写入的记录。",
+            if (ordered.size > 6) Action(if (showAll) "收起" else "查看全部 ${ordered.size} 项指标", true) { showAll = !showAll }
+            Text("来自本机健康连接。体重和体脂含其他来源，其余仅显示 HealthLink 写入的记录。",
                 style = fonts.bodySmall, color = colors.onSurfaceVariant)
         }
     }

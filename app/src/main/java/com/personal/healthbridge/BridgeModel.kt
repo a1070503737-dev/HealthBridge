@@ -319,10 +319,15 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
         mutable.update { it.copy(detail = errors.joinToString("\n")) }
     }
 
-    fun detect() = action("检测运行环境") {
+    fun detect(enableAutoIfGranted: Boolean = false) = action("检测运行环境") {
         inspect()
-        val s = state.value
+        val s = mutable.value
         val ready = s.selected.count { it in s.shRead && it in s.hcAccess }
+        if (enableAutoIfGranted) {
+            if (!s.background || ready == 0) return@action "自动同步未开启，请确认后台读取和两端指标权限"
+            schedule(true, s.minutes)
+            return@action "已开启自动同步"
+        }
         "已就绪 $ready / ${s.selected.size} 项"
     }
 
@@ -343,17 +348,32 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
         "三星读取已授权 ${state.value.selected.count { it in state.value.shRead }} 项"
     }
 
-    fun requestConnect(launch: (Set<String>) -> Unit) = action("健康连接授权") {
-        val request = engine.connect.requested(state.value.selected, state.value.auto)
+    fun requestConnect(forAuto: Boolean = false, launch: (Set<String>) -> Unit) = action("健康连接授权") {
+        if (forAuto && mutable.value.readyMetrics().isEmpty()) return@action "请先在两端授权至少一项相同指标"
+        val request = engine.connect.requested(mutable.value.selected, forAuto || mutable.value.auto)
+        if (forAuto && HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND !in request)
+            return@action "此设备不支持后台读取，请手动同步"
         val missing = request - engine.connect.granted()
+        if (missing.isEmpty() && forAuto) {
+            inspect()
+            if (!mutable.value.background || mutable.value.readyMetrics().isEmpty()) return@action "自动同步未开启，请检查权限"
+            schedule(true, mutable.value.minutes)
+            return@action "已开启自动同步"
+        }
         if (missing.isNotEmpty()) launch(missing)
         if (missing.isEmpty()) "所选权限已授予" else "请在系统窗口确认权限"
     }
 
-    fun sync(repair: Boolean) = action(if (repair) "补同步" else "立即同步") {
+    fun sync(repair: Boolean) = startSync(repair, false)
+
+    fun firstSync() = startSync(false, true)
+
+    private fun startSync(repair: Boolean, onlyGranted: Boolean) = action(if (repair) "补同步" else "立即同步") {
         inspect()
-        if (Metric.STEPS in state.value.selected) mutable.update { it.copy(source = null, checked = null) }
-        val results = engine.sync(state.value.selected, repair,
+        val types = if (onlyGranted) mutable.value.readyMetrics() else mutable.value.selected
+        if (types.isEmpty()) return@action "请先为同一项指标完成两端授权"
+        if (Metric.STEPS in types) mutable.update { it.copy(source = null, checked = null) }
+        val results = engine.sync(types, repair,
             progress = { label -> mutable.update { it.copy(title = label) } },
             today = { steps -> mutable.update { it.copy(source = steps) } },
             todayVerified = { steps -> mutable.update { it.copy(checked = steps) } })

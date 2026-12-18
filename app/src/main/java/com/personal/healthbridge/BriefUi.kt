@@ -38,7 +38,7 @@ internal fun BriefCard(state: BriefState, open: () -> Unit, erase: () -> Unit, r
                 Icon(painterResource(R.drawable.ic_sparkle), null, Modifier.size(20.dp), tint = colors.primary)
                 Text(brief?.heading ?: "AI 简报", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
-                Text(if (brief == null) "设置分析" else shortTime(brief.created), color = colors.onSurfaceVariant,
+                Text(if (brief == null) (if (state.plan == null) "开启每日建议" else "查看计划") else shortTime(brief.created), color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium)
                 Icon(painterResource(R.drawable.ic_right), "查看", Modifier.size(16.dp), tint = colors.onSurfaceVariant)
             }
@@ -60,9 +60,6 @@ internal fun BriefCard(state: BriefState, open: () -> Unit, erase: () -> Unit, r
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-            } else if (state.plan == null) {
-                Text("生成运动、饮食和恢复建议，可选定时更新。", style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant)
             }
             state.plan?.let { plan ->
                 Text("计划  ·  ${plan.label}  ·  ${plan.range}",
@@ -103,7 +100,7 @@ internal fun ScheduleAccess(vm: AdvisorModel) {
         if (plan != null) {
             Text("${plan.label}  ·  ${plan.range}  ·  ${plan.goal.label}", fontWeight = FontWeight.Medium)
             Text(plan.metrics.joinToString("、") { it.label }, style = MaterialTheme.typography.bodySmall)
-        } else Text("尚未开启。晨报每天分析昨天的记录，给出今天的运动、饮食和恢复建议。",
+        } else Text("每天用昨天的记录，给出今天的运动、饮食和恢复建议。",
             style = MaterialTheme.typography.bodyMedium)
         if (plan == null || plan.weekday != 0 || plan.period != AdviceRange.YESTERDAY) {
             Primary("设置每日晨报  ·  08:00", ready, vm::morning)
@@ -137,7 +134,7 @@ internal fun SchedulePane(vm: AdvisorModel) {
     }
     val morning = vm.period == AdviceRange.YESTERDAY && weekday == 0 && minutes < 720
     Panel(if (morning) "每日晨报" else "定时生成简报") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!vm.morningPreset) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(weekday == 0, { weekday = 0 }, label = { Text("每天") }, enabled = ready)
             FilterChip(weekday != 0, { if (weekday == 0) weekday = 1 }, label = { Text("每周") }, enabled = ready)
             if (weekday != 0) Box {

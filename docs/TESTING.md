@@ -1,4 +1,4 @@
-# HealthLink 0.4.3 验证报告
+# HealthLink 0.7.0 验证报告
 
 ## 已执行的检查
 
@@ -7,20 +7,28 @@
 | 构建 | Linux x86_64，Corretto 21，Gradle 8.14.3，AGP 8.13.2，Kotlin 2.3.10，KSP 2.3.16，Android SDK 36，minSdk 29 |
 | 依赖 | 官方 Samsung Health Data SDK 1.1.0，AndroidX Health Connect 1.1.0，Room 2.8.5，WorkManager 2.11.2 |
 | 最终命令 | `gradle --offline --console=plain testDebugUnitTest assembleDebug assembleRelease lintDebug`，BUILD SUCCESSFUL |
-| JVM | StepsTest 10 项、SyncTest 19 项、DashboardTest 8 项、AdviceTest 10 项、BriefTest 7 项、MorningTest 6 项和 UpdateTest 8 项，合计 68 项，0 失败、0 错误、0 跳过 |
+| JVM | StepsTest 10 项、SyncTest 19 项、DashboardTest 8 项、AdviceTest 10 项、BriefTest 7 项、MorningTest 7 项、UpdateTest 11 项、ActivityGoalsTest 7 项和 QuickStartTest 4 项，合计 83 项，0 失败、0 错误、0 跳过 |
 | SQLite | 从 Room v1 JSON 建库，执行应用内迁移 SQL，再与 v2 表结构比对，旧映射和事件保留。未在 Android 设备打开数据库 |
 | Android Lint | 0 错误，7 条依赖更新提示和 2 条 Uri.parse 可改用 toUri 的样式建议 |
-| APK | com.personal.healthbridge，versionCode 10，Release，关闭调试，4,043,606 字节。默认名称与中文名称均为 HealthLink。签名与 0.4.2 相同，zipalign、DEX 和压缩包校验通过 |
+| APK | com.personal.healthbridge，versionCode 14，Release，关闭调试，4,207,502 字节。默认名称与中文名称均为 HealthLink。签名与 0.6.0 相同，zipalign、DEX 和压缩包校验通过 |
 | 权限 | 12 项读写及历史、后台读取已声明，REQUEST_INSTALL_PACKAGES 用于用户确认安装。INTERNET 用于检查更新、下载、手动及已授权的定时分析，禁止明文 HTTP |
 | 设备 | 当前 ADB 未发现授权真机，未调用真实设备的三星服务及 Health Connect |
 
-APK SHA-256 为 `744691b050f44c26b50b37a155b1f148acfbd677a7ab28a32a7e46e0b69c1588`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。Release 构建使用原开发证书签名，以便个人设备覆盖升级。没有更换证书。
+APK SHA-256 为 `d06e3182e7b6fa3e1328a0ec7fddf7411baca73c9a0145716ae9dd75f25963a2`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。Release 构建使用原开发证书签名，以便个人设备覆盖升级。没有更换证书。
 
 ## 本版范围与限制
 
+本版以 GitHub v0.6.0 的源码为基线，保留已有的定时分析、同步协议和更新渠道。QuickStartTest 覆盖两端授权的交集、首次同步的完成判断、看板排序与三组活动目标。旧版本的计划、服务地址与目标不会被自动改写。
+
+额外使用 Robolectric 4.16.1 和 Android API 36 的原生图形渲染，分别检查 412 dp 浅色启动页、活动卡片、320 dp 深色卡片和设置行。界面预览里的示例值只用于隔离渲染测试，未写入应用、三星健康或 Health Connect。机器上没有连接三星手机，以上检查不能取代 One UI 设备验收。
+
+真机验收时先在 0.6.0 的设置里检查更新并安装，核对活动目标、定时分析状态与首页统计。新安装时依次拒绝、部分授权和完成授权，确认首次同步只处理两端已授权项目。未同意后台读取时确认自动同步保持关闭。
+
+## 既有更新能力
+
 0.4.3 增加设置页内的正式版本检查和更新。UpdateTest 覆盖版本号数字比较、过滤预发行和草稿、包名/签名/版本校验、摘要唯一性、损坏及超限文件、匿名附件下载、固定提交下载、重定向限制。网络用例使用本地测试响应。未在手机上调用系统安装器。
 
-真机验收时先覆盖安装 0.4.3，检查已有权限、同步状态与晨报计划。检查同版本时应显示已是最新正式版。使用低版本 APK 时应阻止安装。有下一个正式版后，核对新版提示、取消下载、断网重试、要求系统安装授权和返回后继续安装，升级后检查本地记录。
+真机验收时先覆盖安装 0.7.0，检查已有权限、同步状态与晨报计划。检查同版本时应显示已是最新正式版。使用低版本 APK 时应阻止安装。有下一个正式版后，核对新版提示、取消下载、断网重试、要求系统安装授权和返回后继续安装，升级后检查本地记录。
 
 发布约定为 GitHub 正式版标签 `vX.Y.Z`，递增 Android versionCode，使用相同证书。附件使用 `HealthLink-X.Y.Z.apk` 和 `SHA256SUMS.txt`，在 APK 所在目录运行 `sha256sum HealthLink-X.Y.Z.apk > SHA256SUMS.txt`。无附件时，发行目标需是包含这两个文件的完整提交 SHA，文件置于 `artifacts/`。应用不会使用说明中的任意下载链接。仓库须公开方可匿名获取更新。
 
@@ -44,12 +52,12 @@ DashboardTest 覆盖 12 项汇总与单位、空数据、状态分类、上海�
 
 以下项目需真机执行，尚未通过设备验收。
 
-1. 覆盖/重新安装后检查权限、所选指标和旧映射，确认在首页、详情和设置均能截图，验证深色模式（含冷启动无闪白）、系统动态色与自适应图标。
+1. 覆盖/重新安装后检查权限、所选指标和旧映射，确认在看板、详情和设置均能截图，验证深色模式（含冷启动无闪白）、系统动态色与自适应图标。
 2. 依次点状态数字，比对卡片名称和「同步记录」。关闭一个指标，检查总数相应减少。独立心率诊断不能多算一项。
 3. 选有历史数据的日期，核对心率、睡眠、活动、运动中文名和身体测量。来回切换日期和刷新，确认 Health Connect 没有新增写入，空白日期无虚构零值。
 4. 验证取消读取权限、同步失败、后台同步进行中状态展示与跨零点后显示，确定状态和所选日数据没有混淆。
 
-## 0.4.3 逐项真机状态
+## 0.7.0 逐项真机状态
 
 | 数据 | 真机证据 | 验收标准 |
 | --- | --- | --- |

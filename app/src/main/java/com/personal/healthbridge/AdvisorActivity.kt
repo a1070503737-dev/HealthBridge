@@ -99,8 +99,17 @@ private fun Setup(vm: AdvisorModel) {
     // Do not put a token into savedInstanceState or populate it from the encrypted store.
     var token by remember(target) { mutableStateOf("") }
     var removing by remember { mutableStateOf(false) }
-    Panel("OpenAI 兼容接口") {
-        Text("仅使用你信任的 HTTPS 服务。密钥由 Android Keystore 加密保护。保存不会联网。重新保存会关闭定时分析并清除简报。", style = MaterialTheme.typography.bodyMedium)
+    Panel("连接 AI 服务") {
+        if (target == null) {
+            Text("已有腾讯 TokenHub 密钥？可快速填入服务地址和模型，也可以手动填写其他兼容接口。",
+                style = MaterialTheme.typography.bodyMedium)
+            FilledTonalButton(onClick = {
+                address = "https://tokenhub.tencentmaas.com/v1"
+                model = "deepseek/deepseek-flash"
+            }, enabled = ready && token.isEmpty()) { Text("填入腾讯 TokenHub · DeepSeek Flash") }
+        }
+        Text("请核对服务地址。密钥加密保存在本机，保存时不联网。" +
+            if (target == null) "" else "重新保存会关闭定时分析并清除简报。", style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(address, { address = it.take(500) }, Modifier.fillMaxWidth(),
             enabled = ready, singleLine = true, label = { Text("接口地址") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -136,44 +145,52 @@ private fun OptionsPane(vm: AdvisorModel) {
     val ready = vm.busy.isEmpty()
     val target = vm.target ?: return
     ScheduleAccess(vm)
-    Panel("分析选项") {
-        Text("时间范围")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AdviceRange.entries.forEach { period ->
-                FilterChip(vm.period == period, { vm.period = period }, enabled = ready,
-                    label = { Text(period.label) })
-            }
+    Panel("现在分析") {
+        var advanced by remember { mutableStateOf(false) }
+        Text("${vm.period.label} · ${vm.goal.label} · ${vm.picked.size} 项指标", fontWeight = FontWeight.Medium)
+        Text("先在本机预览，再由你决定是否发送。", style = MaterialTheme.typography.bodySmall)
+        TextButton({ advanced = !advanced }, enabled = ready) {
+            Text(if (advanced) "收起" else "调整范围、目标或补充饮食")
         }
-        Text(when (vm.period) {
-            AdviceRange.YESTERDAY -> "用昨天的记录规划今天。睡眠按醒来日归类。"
-            AdviceRange.TODAY -> "仅分析今天已经同步的记录。"
-            AdviceRange.WEEK -> "过去 7 个完整日，截至昨天。"
-        }, style = MaterialTheme.typography.bodySmall)
-        Text("我的目标")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Goal.entries.forEach { goal ->
-                FilterChip(vm.goal == goal, { vm.goal = goal }, enabled = ready, label = { Text(goal.label) })
+        if (!advanced && vm.note.isNotBlank()) Text("已添加手动补充，发送前请核对。")
+        if (advanced || vm.picked.isEmpty()) {
+            Text("时间范围")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AdviceRange.entries.forEach { period ->
+                    FilterChip(vm.period == period, { vm.period = period }, enabled = ready,
+                        label = { Text(period.label) })
+                }
             }
-        }
-        Text("选择指标  ·  ${vm.picked.size} 项")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            vm.available.forEach { metric ->
-                val selected = metric in vm.picked
-                FilterChip(selected, { vm.picked = if (selected) vm.picked - metric else vm.picked + metric },
-                    enabled = ready, label = { Text(metric.label) },
-                    leadingIcon = if (selected) { { Text("✓") } } else null)
+            Text(when (vm.period) {
+                AdviceRange.YESTERDAY -> "用昨天的记录规划今天。睡眠按醒来日归类。"
+                AdviceRange.TODAY -> "仅分析今天已经同步的记录。"
+                AdviceRange.WEEK -> "过去 7 个完整日，截至昨天。"
+            }, style = MaterialTheme.typography.bodySmall)
+            Text("我的目标")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Goal.entries.forEach { goal ->
+                    FilterChip(vm.goal == goal, { vm.goal = goal }, enabled = ready, label = { Text(goal.label) })
+                }
             }
+            Text("选择指标  ·  ${vm.picked.size} 项")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                vm.available.forEach { metric ->
+                    val selected = metric in vm.picked
+                    FilterChip(selected, { vm.picked = if (selected) vm.picked - metric else vm.picked + metric },
+                        enabled = ready, label = { Text(metric.label) },
+                        leadingIcon = if (selected) { { Text("✓") } } else null)
+                }
+            }
+            Text("可选范围跟随同步管理。体重和体脂包含 Fitdays 等其他来源。", style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(vm.note, { vm.note = it.take(500) }, Modifier.fillMaxWidth(),
+                label = { Text("饮食与训练补充（可选）") }, enabled = ready, minLines = 2, maxLines = 5,
+                placeholder = { Text("例如今天吃了什么、食物过敏、每周能训练几次") })
+            Text("手填内容仅随手动分析发送。定时分析不含这些内容，也不会读取饮食日志。", style = MaterialTheme.typography.bodySmall)
         }
-        Text("可选范围跟随同步管理。体重和体脂包含 Fitdays 等其他来源。", style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(vm.note, { vm.note = it.take(500) }, Modifier.fillMaxWidth(),
-            label = { Text("饮食与训练补充（可选）") }, enabled = ready, minLines = 2, maxLines = 5,
-            placeholder = { Text("例如今天吃了什么、食物过敏、每周能训练几次") })
-        Text("手填内容仅随手动分析发送。定时分析不含这些内容，也不会读取饮食日志。", style = MaterialTheme.typography.bodySmall)
         if (!vm.testFeedback && vm.status.isBlank()) Feedback(vm)
         Primary("生成本地预览", ready && vm.picked.isNotEmpty(), vm::prepare)
     }
-    Panel("当前模型") {
-        Text(target.model, fontWeight = FontWeight.SemiBold)
+    Fold(R.drawable.adjust, "模型与连接测试", target.model) {
         Text(target.endpoint, style = MaterialTheme.typography.bodySmall)
         Text("测试只发送「请只回复 OK」，服务商可能按次计费。", style = MaterialTheme.typography.bodySmall)
         Action("测试连接", ready, vm::test)

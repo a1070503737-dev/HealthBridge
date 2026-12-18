@@ -8,7 +8,7 @@ import java.time.LocalDate
 
 class BriefTest {
     private val first = Instant.parse("2026-01-05T00:00:00Z") // Monday 08:00 Shanghai
-    private val plan = AdvicePlan("job", 1, 480, true, Goal.RECOVERY,
+    private val plan = AdvicePlan("job", 1, 480, AdviceRange.WEEK, Goal.RECOVERY,
         setOf(Metric.STEPS, Metric.SLEEP), first.toEpochMilli())
 
     @Test fun dailyRollsAtShanghaiMidnightAndYearBoundary() {
@@ -55,10 +55,10 @@ class BriefTest {
     }
 
     @Test fun briefRoundTripPreservesOriginalAnswerAndWindow() {
-        val brief = Brief(100, LocalDate.of(2026,1,5), true, Goal.MUSCLE, true, "运动｜慢走\n饮食｜均衡\n恢复｜休息")
+        val brief = Brief(100, LocalDate.of(2026,1,5), AdviceRange.WEEK, Goal.MUSCLE, true, "运动｜慢走\n饮食｜均衡\n恢复｜休息")
         assertEquals(brief, Brief.decode(brief.encode()))
         assertEquals("2025-12-29 至 2026-01-04", brief.range)
-        assertEquals("2026-01-05", brief.copy(week = false).range)
+        assertEquals("2026-01-05", brief.copy(period = AdviceRange.TODAY).range)
     }
 
     @Test fun displayUsesActualLabeledLinesAndNeverInventsMissingCategories() {

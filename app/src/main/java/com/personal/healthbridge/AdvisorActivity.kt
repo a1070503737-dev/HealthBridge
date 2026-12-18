@@ -57,7 +57,7 @@ class AdvisorActivity : ComponentActivity() {
                                 CoachPage.PREVIEW -> PreviewPane(vm)
                                 CoachPage.ANSWER -> {
                                     Panel("分析建议") {
-                                        Text("${vm.goal.label}  ·  ${if (vm.week) "过去 7 个完整日" else "今天"}",
+                                        Text("${vm.goal.label}  ·  ${if (vm.period == AdviceRange.YESTERDAY) "根据昨天记录给出今日建议" else vm.period.scope}",
                                             color = MaterialTheme.colorScheme.primary)
                                         Text("由模型生成，仅供生活方式参考，不能代替医疗评估。仅最近一份回复加密保留在看板。", style = MaterialTheme.typography.bodySmall)
                                         Feedback(vm)
@@ -139,11 +139,16 @@ private fun OptionsPane(vm: AdvisorModel) {
     Panel("分析选项") {
         Text("时间范围")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(false, true).forEach { week ->
-                FilterChip(vm.week == week, { vm.week = week }, enabled = ready,
-                    label = { Text(if (week) "过去 7 天（截至昨天）" else "今天") })
+            AdviceRange.entries.forEach { period ->
+                FilterChip(vm.period == period, { vm.period = period }, enabled = ready,
+                    label = { Text(period.label) })
             }
         }
+        Text(when (vm.period) {
+            AdviceRange.YESTERDAY -> "用昨天的记录规划今天。睡眠按醒来日归类。"
+            AdviceRange.TODAY -> "仅分析今天已经同步的记录。"
+            AdviceRange.WEEK -> "过去 7 个完整日，截至昨天。"
+        }, style = MaterialTheme.typography.bodySmall)
         Text("我的目标")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Goal.entries.forEach { goal ->

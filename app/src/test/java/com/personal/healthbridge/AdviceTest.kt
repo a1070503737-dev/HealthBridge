@@ -48,18 +48,18 @@ class AdviceTest {
     }
 
     @Test fun sevenCompleteDaysEndYesterday() {
-        val days = analysisDays(date, true)
+        val days = analysisDays(date, AdviceRange.WEEK)
         assertEquals(7, days.size)
         assertEquals(date.minusDays(7), days.first())
         assertEquals(date.minusDays(1), days.last())
-        assertEquals(listOf(date), analysisDays(date, false))
+        assertEquals(listOf(date), analysisDays(date, AdviceRange.TODAY))
     }
 
     @Test fun skipsDeniedAndFailedTypesWithoutIncludingDiagnosticOrIdentifiers() = runBlocking {
         val asked = mutableListOf<Metric>()
         val allowed = listOf(Metric.STEPS, Metric.EXERCISE, Metric.HEART)
             .map { HealthPermission.getReadPermission(it.target) }.toSet()
-        val result = buildAdvicePreview(date, false, setOf(Metric.STEPS,Metric.WEIGHT,Metric.EXERCISE,Metric.HEART),
+        val result = buildAdvicePreview(date, AdviceRange.TODAY, setOf(Metric.STEPS,Metric.WEIGHT,Metric.EXERCISE,Metric.HEART),
             Goal.HEALTH, "忌口", allowed) { type, _ ->
             asked += type
             when (type) {

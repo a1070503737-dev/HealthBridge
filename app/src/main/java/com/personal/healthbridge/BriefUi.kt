@@ -36,7 +36,7 @@ internal fun BriefCard(state: BriefState, open: () -> Unit, erase: () -> Unit, r
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Icon(painterResource(R.drawable.ic_sparkle), null, Modifier.size(20.dp), tint = colors.primary)
-                Text("AI 简报", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(brief?.heading ?: "AI 简报", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Text(if (brief == null) "设置分析" else shortTime(brief.created), color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium)
@@ -79,6 +79,8 @@ internal fun BriefCard(state: BriefState, open: () -> Unit, erase: () -> Unit, r
             Text("AI 健康简报", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text("${brief.goal.label}  ·  ${if (brief.automatic) "定时" else "手动"}  ·  ${time(brief.created)}")
             Text("数据范围  ${brief.range}", style = MaterialTheme.typography.bodySmall)
+            if (brief.period == AdviceRange.YESTERDAY)
+                Text("建议适用日期  ${brief.day}", color = colors.primary, fontWeight = FontWeight.Medium)
             Text("由模型生成，仅供参考，不能替代医疗评估。", style = MaterialTheme.typography.bodySmall)
             HorizontalDivider()
             SelectionContainer { Text(brief.answer, lineHeight = 26.sp) }
@@ -101,10 +103,14 @@ internal fun ScheduleAccess(vm: AdvisorModel) {
         if (plan != null) {
             Text("${plan.label}  ·  ${plan.range}  ·  ${plan.goal.label}", fontWeight = FontWeight.Medium)
             Text(plan.metrics.joinToString("、") { it.label }, style = MaterialTheme.typography.bodySmall)
-        } else Text("已关闭。开启后按下方分析选项定时生成看板简报。", style = MaterialTheme.typography.bodyMedium)
+        } else Text("尚未开启。晨报每天分析昨天的记录，给出今天的运动、饮食和恢复建议。",
+            style = MaterialTheme.typography.bodyMedium)
+        if (plan == null || plan.weekday != 0 || plan.period != AdviceRange.YESTERDAY) {
+            Primary("设置每日晨报  ·  08:00", ready, vm::morning)
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton({ vm.go(CoachPage.SCHEDULE) }, Modifier.weight(1f), enabled = ready) {
-                Text(if (plan == null) "设置时间与范围" else "修改计划")
+                Text(if (plan == null) "自定义计划" else "修改计划")
             }
             if (plan != null) TextButton(vm::stop, enabled = ready) { Text("关闭定时") }
         }
@@ -118,13 +124,19 @@ internal fun SchedulePane(vm: AdvisorModel) {
     val target = vm.target ?: return
     val context = LocalContext.current
     val ready = vm.busy.isEmpty()
-    var weekday by rememberSaveable { mutableIntStateOf(vm.plan?.weekday ?: 0) }
-    var minutes by rememberSaveable { mutableIntStateOf(vm.plan?.minutes ?: if (vm.week) 480 else 1260) }
+    var weekday by rememberSaveable { mutableIntStateOf(if (vm.morningPreset) 0 else vm.plan?.weekday ?: 0) }
+    var minutes by rememberSaveable { mutableIntStateOf(when {
+        vm.morningPreset -> MORNING_MINUTE
+        vm.plan != null -> vm.plan!!.minutes
+        vm.period == AdviceRange.TODAY -> 1260
+        else -> MORNING_MINUTE
+    }) }
     var menu by remember { mutableStateOf(false) }
     val permissions = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         vm.permissionResult()
     }
-    Panel("定时生成简报") {
+    val morning = vm.period == AdviceRange.YESTERDAY && weekday == 0 && minutes < 720
+    Panel(if (morning) "每日晨报" else "定时生成简报") {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(weekday == 0, { weekday = 0 }, label = { Text("每天") }, enabled = ready)
             FilterChip(weekday != 0, { if (weekday == 0) weekday = 1 }, label = { Text("每周") }, enabled = ready)
@@ -147,7 +159,10 @@ internal fun SchedulePane(vm: AdvisorModel) {
         Text(target.endpoint, style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
         Field("目标", vm.goal.label)
-        Field("范围", if (vm.week) "截至前一天的 7 天" else "执行当天")
+        Field("范围", vm.period.scope)
+        if (vm.period == AdviceRange.YESTERDAY)
+            Text("仅用昨天的记录给出今天的建议。睡眠以昨天醒来为准。每个自然日最多自动发送一次，不随同步重复调用。",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         Text(vm.picked.joinToString("、") { it.label }.ifEmpty { "尚未选择指标" })
         Text("每次自动发送上述指标的每日摘要、目标和分析指令，不再逐次确认。不会发送手填补充，包括过敏说明。服务商可能留存或计费。")
         Text("只在本机加密保留最新回复。可随时关闭，已发请求无法撤回。", style = MaterialTheme.typography.bodySmall)

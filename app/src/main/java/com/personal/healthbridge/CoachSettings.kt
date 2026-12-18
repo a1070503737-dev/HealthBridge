@@ -111,10 +111,19 @@ internal class CoachSettings(context: Context) {
 
     fun active(id: String) = prefs.getString("job", null) == id
 
-    fun claim(id: String, slot: Long): Boolean = synchronized(lock) {
+    fun claim(id: String, slot: Long, morningDay: Long?): Boolean = synchronized(lock) {
         if (!maySendSlot(prefs.getString("job", null), id, prefs.getLong("slot", 0), slot)) return false
+        // Keep the day guard when the user adjusts the time of an existing plan.
+        if (morningAlreadyAttempted(prefs.getLong("morning_day", Long.MIN_VALUE), morningDay)) {
+            write { putString("notice", "今天已尝试生成晨报，未重复发送。") }
+            return false
+        }
         // Claim before sending. Never rebill the same scheduled slot after a process restart.
-        write { putLong("slot", slot); putString("notice", "正在生成定时简报") }
+        write {
+            putLong("slot", slot)
+            if (morningDay != null) putLong("morning_day", morningDay)
+            putString("notice", "正在生成定时简报")
+        }
         true
     }
 

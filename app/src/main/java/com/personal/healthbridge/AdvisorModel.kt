@@ -18,7 +18,9 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
     private val connect = Connect(app, BridgeDatabase.get(app).ledger())
     val available = options.selected()
     var picked by mutableStateOf(defaultAdviceMetrics.intersect(available.toSet()))
-    var week by mutableStateOf(true)
+    var period by mutableStateOf(AdviceRange.YESTERDAY)
+    var morningPreset by mutableStateOf(false)
+        private set
     var goal by mutableStateOf(Goal.HEALTH)
     var note by mutableStateOf("")
     var target by mutableStateOf<ChatTarget?>(null)
@@ -51,7 +53,7 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
     fun schedule(weekday: Int, minutes: Int, request: (Set<String>) -> Unit) = run("检查定时分析权限") {
         val recipient = target ?: throw CoachError("请先配置接口。")
         if (picked.isEmpty() || !options.selected().containsAll(picked)) throw CoachError("请检查已选指标。")
-        val planToSet = AdvicePlan(java.util.UUID.randomUUID().toString(), weekday, minutes, week, goal, picked,
+        val planToSet = AdvicePlan(java.util.UUID.randomUUID().toString(), weekday, minutes, period, goal, picked,
             nextAnalysis(java.time.Instant.now(), weekday, minutes))
         val missing = withContext(Dispatchers.IO) {
             val granted = connect.granted()
@@ -84,7 +86,7 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
                 page = CoachPage.OPTIONS
                 plan = withContext(Dispatchers.IO) { settings.plan() }
                 plan?.let {
-                    week = it.week
+                    period = it.period
                     goal = it.goal
                     picked = it.metrics.intersect(available.toSet())
                 }
@@ -115,8 +117,16 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
         status = "已取消等待，已送达服务方的内容无法撤回。"
     }
 
+    fun morning() {
+        if (busy.isNotEmpty()) return
+        go(CoachPage.SCHEDULE)
+        period = AdviceRange.YESTERDAY
+        morningPreset = true
+    }
+
     fun go(next: CoachPage) {
         if (busy.isNotEmpty()) return
+        morningPreset = false
         page = next
         error = ""
         status = ""
@@ -159,7 +169,7 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
             val granted = try { connect.granted() }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { throw CoachError("无法读取 Health Connect，请在同步管理检查授权。") }
-            buildAdvicePreview(today, week, types, goal, note, granted, connect::readWindow)
+            buildAdvicePreview(today, period, types, goal, note, granted, connect::readWindow)
         }
         if (snapshot.included.isEmpty())
             throw CoachError("没有可供分析的记录，未联网。请先同步或切换时段。\n" + snapshot.skipped.joinToString("、"))
@@ -182,6 +192,8 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
         val result = withTimeout(120_000L) {
             withContext(Dispatchers.IO) {
                 if (snapshot != null) {
+                    if (preparedDay != LocalDate.now(SHANGHAI))
+                        throw CoachError("日期已变化，请返回重新预览。")
                     val allowed = connect.granted()
                     if (!options.selected().containsAll(snapshot.included) ||
                         snapshot.included.any { HealthPermission.getReadPermission(it.target) !in allowed })
@@ -194,7 +206,7 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
         }
         if (snapshot == null) status = "接口已返回有效正文。测试未携带健康数据。"
         else {
-            val report = Brief(System.currentTimeMillis(), preparedDay, week, goal, false, result)
+            val report = Brief(System.currentTimeMillis(), preparedDay, period, goal, false, result)
             try {
                 withContext(Dispatchers.IO) { settings.saveBrief(report, recipient) }
             } catch (e: CancellationException) { throw e }

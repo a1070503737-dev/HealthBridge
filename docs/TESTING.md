@@ -1,4 +1,4 @@
-# HealthLink 0.4.1 验证报告
+# HealthLink 0.4.2 验证报告
 
 ## 已执行的检查
 
@@ -7,18 +7,20 @@
 | 构建 | Linux x86_64，Corretto 21，Gradle 8.14.3，AGP 8.13.2，Kotlin 2.3.10，KSP 2.3.16，Android SDK 36，minSdk 29 |
 | 依赖 | 官方 Samsung Health Data SDK 1.1.0，AndroidX Health Connect 1.1.0，Room 2.8.5，WorkManager 2.11.2 |
 | 最终命令 | `gradle --offline --console=plain testDebugUnitTest assembleDebug lintDebug`，BUILD SUCCESSFUL |
-| JVM | StepsTest 10 项、SyncTest 19 项、DashboardTest 8 项、AdviceTest 10 项和 BriefTest 7 项，合计 54 项，0 失败、0 错误、0 跳过 |
+| JVM | StepsTest 10 项、SyncTest 19 项、DashboardTest 8 项、AdviceTest 10 项、BriefTest 7 项和 MorningTest 6 项，合计 60 项，0 失败、0 错误、0 跳过 |
 | SQLite | 从 Room v1 JSON 建库，执行应用内迁移 SQL，再与 v2 表结构比对，旧映射和事件保留。未在 Android 设备打开数据库 |
 | Android Lint | 0 错误、0 代码/资源警告（仅 7 条依赖更新提示） |
-| APK | com.personal.healthbridge，versionCode 8，Debug，36,921,408 字节。默认名称与中文名称均为 HealthLink。签名与 0.4.0 相同，zipalign、DEX 和压缩包校验通过 |
+| APK | com.personal.healthbridge，versionCode 9，Debug，36,944,548 字节。默认名称与中文名称均为 HealthLink。签名与 0.4.1 相同，zipalign、DEX 和压缩包校验通过 |
 | 权限 | 12 项读写及历史、后台读取已声明，沿用 INTERNET 用于手动及已授权的定时分析，禁止明文 HTTP |
 | 设备 | 当前 ADB 未发现授权真机，未调用真实设备的三星服务及 Health Connect |
 
-APK SHA-256 为 `3ca929f6a07b0e60ed4654afd73b0940ebde07610024180e289cdb25c82c1f4e`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。未构建正式发布签名版。
+APK SHA-256 为 `184db8a331319115da8e4fc3f82642bc3597795c0c97e19ef9a82ca99e8aed64`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。未构建正式发布签名版。
 
 ## 本版范围与限制
 
-基于 0.4.0 源码，新增看板 AI 简报、最新回复加密保存及可单独授权的 WorkManager 定时任务。手动分析仍需逐次确认。定时分析默认关闭，只发送所选指标的日汇总、分析目标与指令。
+基于 0.4.1 源码，新增每日晨报。默认采用上海时间 08:00，分析前一个自然日的记录，给出当天的运动、饮食与恢复建议。旧计划保留原数据范围。手动分析仍需逐次确认。定时分析默认关闭，只发送所选指标的日汇总、分析目标与指令。
+
+MorningTest 覆盖上海自然日边界、跨年与闰日、昨天的步数过滤和建议提示、睡眠按醒来日归类、空数据拒绝发送、跨日延迟、同日防重及旧版计划和简报读取。尚未在真机验证系统调度时间、真实服务返回和实际费用。
 
 BriefTest 覆盖上海时间跨年、每天和每周的时间计算、延期后重新对齐、计划替换和发送时段防重、读取权限与指标停用、计划和回复的序列化、三行解析与非标准格式回退。单元测试没有在设备上执行 WorkManager 或 Android Keystore。
 
@@ -39,7 +41,7 @@ DashboardTest 覆盖 12 项汇总与单位、空数据、状态分类、上海�
 3. 选有历史数据的日期，核对心率、睡眠、活动、运动中文名和身体测量。来回切换日期和刷新，确认 Health Connect 没有新增写入，空白日期无虚构零值。
 4. 验证取消读取权限、同步失败、后台同步进行中状态展示与跨零点后显示，确定状态和所选日数据没有混淆。
 
-## 0.4.1 逐项真机状态
+## 0.4.2 逐项真机状态
 
 | 数据 | 真机证据 | 验收标准 |
 | --- | --- | --- |

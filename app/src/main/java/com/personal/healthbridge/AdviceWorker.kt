@@ -63,16 +63,17 @@ class AdviceWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     throw CoachError("指标已停用或缺少后台读取权限，请检查定时设置。")
                 return granted
             }
-            val date = LocalDate.now(SHANGHAI)
-            val preview = buildAdvicePreview(date, plan.week, plan.metrics, plan.goal, "", allowed(), connect::readWindow)
+            val date = now.atZone(SHANGHAI).toLocalDate()
+            val preview = buildAdvicePreview(date, plan.period, plan.metrics, plan.goal, "", allowed(), connect::readWindow)
             if (preview.included.isEmpty()) throw CoachError("没有可分析的数据，请先同步。")
             val token = settings.token(recipient)
             allowed()
             ensureActive()
-            if (!settings.claim(job, slot)) return@withContext Result.success()
+            if (LocalDate.now(SHANGHAI) != date) return@withContext Result.success()
+            if (!settings.claim(job, slot, if (plan.period == AdviceRange.YESTERDAY) date.toEpochDay() else null)) return@withContext Result.success()
             val answer = withTimeout(120_000L) { ChatApi().request(recipient, token, preview) }
             ensureActive()
-            settings.saveBrief(Brief(System.currentTimeMillis(), date, plan.week, plan.goal, true, answer), recipient, job)
+            settings.saveBrief(Brief(System.currentTimeMillis(), date, plan.period, plan.goal, true, answer), recipient, job)
         } catch (_: TimeoutCancellationException) {
             settings.notice(job, "定时分析超时，未自动重发。")
         } catch (e: CancellationException) { throw e }

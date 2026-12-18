@@ -252,6 +252,19 @@ class SyncTest {
         coordinator.clear(listOf(Metric.STEPS))
         assertTrue(ledger.logged.any { it.action == "清理所选数据" && it.code == "OK" })
     }
+
+    @Test fun samsungSdkParcelizeRuntimeIsAvailable() {
+        assertNotNull(Class.forName("kotlinx.parcelize.Parceler"))
+        val request = com.samsung.android.sdk.health.data.request.DataTypes.HEART_RATE
+            .readDataRequestBuilder
+            .setInstantTimeFilter(
+                com.samsung.android.sdk.health.data.request.InstantTimeFilter.of(
+                    t.minusSeconds(3600), t, true, false
+                )
+            )
+            .build()
+        assertNotNull(request)
+    }
 }
 
 private open class FakeSyncSource : SyncSource {

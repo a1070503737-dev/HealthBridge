@@ -3,6 +3,8 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    // Required at runtime by samsung-health-data-api-1.1.0.aar (ReadDataRequest references kotlinx.parcelize.Parceler).
+    id("kotlin-parcelize")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
@@ -30,8 +32,8 @@ android {
         applicationId = "com.personal.healthbridge"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.2"
+        versionCode = 6
+        versionName = "0.3.3"
     }
     signingConfigs {
         if (externalDebugStorePath != null) {

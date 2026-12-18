@@ -11,7 +11,7 @@
 
 ```sh
 adb devices -l
-adb install -r HealthBridge-0.3.2-debug.apk
+adb install -r HealthBridge-0.3.3-debug.apk
 ```
 
 如果提示签名冲突，请先核对已装版本与签名。卸载会丢失本地映射，不要为了覆盖安装盲目清除数据。
@@ -27,7 +27,7 @@ adb install -r HealthBridge-0.3.2-debug.apk
 
 ## 覆盖升级
 
-`0.3.2` Debug APK 已使用原 Debug 签名证书签名（证书 SHA-256：`52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`），与 `0.3.1` 及之前版本签名一致，可直接覆盖安装。
+`0.3.3` Debug APK 已使用原 Debug 签名证书签名（证书 SHA-256：`52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`），与 `0.3.1`、`0.3.2`（重签版）及之前版本签名一致，可直接覆盖安装。
 
 后续在新环境自行构建 Debug APK 时，为避免默认随机 `debug.keystore` 导致签名冲突，可在项目根目录创建未入库的 `signing.properties`（已被 `.gitignore` 忽略）：
 

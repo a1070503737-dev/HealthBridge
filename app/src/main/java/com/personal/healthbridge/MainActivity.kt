@@ -85,18 +85,20 @@ internal fun BridgeTheme(
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             Box(Modifier.fillMaxSize().bridgeBackground()) {
                 Box(Modifier.fillMaxSize().recordPage(backdrop), contentAlignment = Alignment.TopCenter) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.widthIn(max = 600.dp).fillMaxSize().displayCutoutPadding().imePadding(),
-                        contentPadding = PaddingValues(
-                            start = 18.dp,
-                            end = 18.dp,
-                            top = statusTop + 20.dp,
-                            bottom = navBottom + if (select == null) 24.dp else 110.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        content = content
-                    )
+                    CompositionLocalProvider(LocalPageScroll provides listState) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.widthIn(max = 600.dp).fillMaxSize().displayCutoutPadding().imePadding(),
+                            contentPadding = PaddingValues(
+                                start = 18.dp,
+                                end = 18.dp,
+                                top = statusTop + 20.dp,
+                                bottom = navBottom + if (select == null) 24.dp else 110.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            content = content
+                        )
+                    }
                 }
                 if (select != null) GlassDock(
                     tab = tab,

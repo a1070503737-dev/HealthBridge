@@ -1,6 +1,5 @@
 package com.personal.healthbridge
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -20,7 +19,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -172,7 +170,7 @@ private fun Value(reading: Reading) {
 }
 
 @Composable
-private fun MetricCard(metric: Metric, check: Check, reading: Reading, modifier: Modifier, open: () -> Unit) {
+internal fun MetricCard(metric: Metric, check: Check, reading: Reading, modifier: Modifier, open: () -> Unit) {
     Surface(onClick = open, modifier = modifier.glassPanel(), shape = RoundedCornerShape(24.dp), color = Color.Transparent) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -315,7 +313,6 @@ internal fun Dashboard(
     val syncStamp = remember(state.selected, statuses) {
         state.selected.map { statuses[it.name]?.attempted }
     }
-    var showAll by rememberSaveable { mutableStateOf(false) }
     val failedCount = remember(checks) { checks.values.count { it == Check.FAILED } }
     var board by remember(date, state.selected) { mutableStateOf(Board(date)) }
     var dayScore by remember(date, state.selected, targets) { mutableStateOf<DailyScore?>(null) }
@@ -370,25 +367,9 @@ internal fun Dashboard(
                 }
                 if (board.loading && !state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            fun reading(m: Metric) = board.readings[m] ?: Reading(caption = if (state.busy) "等待操作完成" else "正在读取")
-            val ordered = orderedMetrics(state.selected, board.readings)
-            val visible = if (showAll) ordered else ordered.take(6)
-            BoxWithConstraints(Modifier.fillMaxWidth().animateContentSize()) {
-                val columns = if (maxWidth < 316.dp || LocalDensity.current.fontScale > 1.18f) 1 else 2
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    visible.chunked(columns).forEach { line ->
-                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            line.forEach { metric ->
-                                MetricCard(metric, checks.getValue(metric), reading(metric), Modifier.weight(1f).fillMaxHeight()) {
-                                    expanded = metric
-                                }
-                            }
-                            if (line.size < columns) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
+            DashboardCards(orderedMetrics(state.selected, board.readings), checks, board.readings, state.busy) {
+                expanded = it
             }
-            if (ordered.size > 6) Action(if (showAll) "收起" else "查看全部 ${ordered.size} 项指标", true) { showAll = !showAll }
             Text("来自本机健康连接。体重和体脂含其他来源，其余仅显示 HealthLink 写入的记录。",
                 style = fonts.bodySmall, color = colors.onSurfaceVariant)
         }

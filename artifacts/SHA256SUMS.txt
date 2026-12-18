@@ -1,0 +1,1 @@
+8ce5d0f27e39f9df50ac32356521c8c047e03cd4e5fb60cfd6a555c8cd86b191  HealthBridge-0.3.3-debug.apk

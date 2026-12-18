@@ -8,3 +8,7 @@
 
 # WorkManager CoroutineWorker instantiated by reflection
 -keep class com.personal.healthbridge.BridgeWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }
+-keep class com.personal.healthbridge.AdviceWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }
+# Names are used for metric IDs, stored preferences and Health Connect record identification.
+-keepnames class androidx.health.connect.client.records.**Record
+-keep enum com.personal.healthbridge.** { *; }

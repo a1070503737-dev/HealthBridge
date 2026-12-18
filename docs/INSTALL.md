@@ -7,11 +7,11 @@
 1. 在手机上打开官方三星健康，完成初始设置，确认版本至少为 6.30.2。先让 Galaxy Watch 将记录同步到手机，确认手机界面今天已有步数。
 2. 在系统设置搜索「健康连接」或「Health Connect」。Android 14 起通常由系统提供。若国行固件未提供该服务，安装 HealthLink 无法补齐它，以应用检测结果为准。
 3. 检查有无其他工具或三星健康原生通路已向 Health Connect 同步步数。避免同时启用两个来源。
-4. 从本次交付中取得 Debug APK，在手机上打开并按系统提示完成安装。也可在已获授权的开发电脑执行以下命令。使用 USB 调试时，可参照[三星官方手机开发选项说明](https://developer.samsung.com/health/data/guide/phone-developer-options.html)。个人安装不需要开放调试端口。
+4. 从本次交付中取得 HealthLink-0.4.3.apk，在手机上打开并按系统提示完成安装。也可在已获授权的开发电脑执行以下命令。使用 USB 调试时，可参照[三星官方手机开发选项说明](https://developer.samsung.com/health/data/guide/phone-developer-options.html)。个人安装不需要开放调试端口。
 
 ```sh
 adb devices -l
-adb install -r HealthLink-0.4.2-debug.apk
+adb install -r HealthLink-0.4.3.apk
 ```
 
 如果提示签名冲突，请先核对已装版本与签名。卸载会丢失本地映射，不要为了覆盖安装盲目清除数据。
@@ -27,7 +27,12 @@ adb install -r HealthLink-0.4.2-debug.apk
 
 ## 覆盖升级
 
-`0.4.2` Debug APK 已使用原 Debug 签名证书签名（证书 SHA-256：`52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`），与 `0.4.1`、`0.4.0`、`0.3.3`、`0.3.1`、`0.3.2`（重签版）及之前版本签名一致，可直接覆盖安装。
+1. 0.4.2 及更早版本需从 [GitHub Releases](https://github.com/a1070503737-dev/HealthBridge/releases/latest) 下载一次 APK，直接覆盖安装。不要卸载旧版。
+2. 从 0.4.3 起，在「设置 → 应用更新」点「检查更新」。可以开启前台自动检查，每 24 小时最多一次。每次检查只查询 GitHub 最新正式版，GitHub 可见网络地址等常规连接信息。不会发送健康数据或 API 密钥。若仓库私有，匿名检查不可用。
+3. 出现新版时点下载。应用检查 SHA-256、包名、签名、版本名与版本号。若系统询问是否允许此来源安装，按需为 HealthLink 授权，返回后再次点「安装」并在系统安装器中确认。安装后可撤销此权限。不同系统、设备管理策略可能限制安装。
+4. 网络不通时可以用「选择本地 APK」。只选择可信来源并自行对照发行页校验值。本地文件未与网络清单比对，仍会检查包名、签名和版本。更新功能不需要读写共享存储的广泛权限。
+
+`0.4.3` Release APK 已使用原 Debug 签名证书签名（证书 SHA-256：`52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`），与 `0.4.2`、`0.4.1`、`0.4.0`、`0.3.3`、`0.3.1`、`0.3.2`（重签版）及之前版本签名一致，可直接覆盖安装。
 
 后续在新环境自行构建 Debug APK 时，为避免默认随机 `debug.keystore` 导致签名冲突，可在项目根目录创建未入库的 `signing.properties`（已被 `.gitignore` 忽略）：
 

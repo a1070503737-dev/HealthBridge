@@ -1,8 +1,19 @@
-# Health Bridge · 健康桥
+<img src="docs/HealthLink.svg" width="84" alt="HealthLink">
 
-国行三星健康 → 健康桥 → Health Connect。个人开发测试版 **0.3.3**，包名 `com.personal.healthbridge`。仅在手机本地处理，不含服务器、联网权限或反向写入。
+# HealthLink
+
+国行三星健康 → HealthLink → Health Connect。个人开发测试版 **0.4.0**，包名 `com.personal.healthbridge`。同步与看板在手机本地运行，不反向写入。AI 分析是可选联网功能。
 
 [安装与权限](docs/INSTALL.md) · [构建、真机状态及去重验证](docs/TESTING.md)
+
+## AI 运动与饮食分析
+
+HealthLink 沿用原健康桥包名与数据。可在看板右上角「AI 分析」中填写自选服务商的 HTTPS 基础地址、模型 ID 和 API 密钥。支持 OpenAI 兼容 Chat Completions 接口，不需要自建中转服务器。详见[配置与发送范围](docs/INSTALL.md#ai-分析)。
+
+- 选择今天或过去七个完整日、分析目标和指标。按日汇总，缺测不补零。饮食、过敏及运动限制可手动补充。应用没有读取饮食日志的权限。
+- 仅在确认发送后才把预览内容交给所选服务商。测试连接使用固定语句，不携带用户健康数据。看板、定时任务和同步不会调用 AI。
+- API 密钥用 Android Keystore 的 AES-GCM 密钥加密，绑定服务地址及模型。App 不把预览、模型回复或 API 密钥写入同步记录、诊断导出或源代码。服务方可能计费或保留请求，发送前请核实隐私条款。
+- 建议仅作生活方式参考。临床问题、疾病相关饮食或运动风险需咨询专业人士。
 
 ## 界面
 
@@ -37,10 +48,10 @@
 
 - 日期使用 Asia/Shanghai。第一次从 30 天前零点至查询时刻分段读取。后续按每类最近成功时间重叠两天，补查迟到记录，最大回看 30 天前零点。手动补写忽略检查点。没有历史读取权限时，体重体脂窗口限制为最近 30×24 小时，以免看不到更早的其他来源。
 - 只使用三星数据作为写入输入。所有目标均用稳定 clientRecordId，先查询真实目标再判断跳过、补写或升版覆盖。步数保留 `hb.steps.v1.<起始毫秒>` 与 Room 映射。其余按类型及三星 UID、序列时间或聚合小时起点派生。已写记录按来源、标识、版本和内容回读。
-- Fitdays 比对采用相同指标、Unix 毫秒、三星 Float 精度的同单位值。对方先写则跳过，对方后写则在下次覆盖该日期的同步中删除健康桥自己的重复项。两个应用同时写入没有跨应用事务，可能短暂出现两份。时间相差一毫秒或数值不同不会合并。
+- Fitdays 比对采用相同指标、Unix 毫秒、三星 Float 精度的同单位值。对方先写则跳过，对方后写则在下次覆盖该日期的同步中删除 HealthLink 自己的重复项。两个应用同时写入没有跨应用事务，可能短暂出现两份。时间相差一毫秒或数值不同不会合并。
 - 不自动镜像三星删除。步数已写小时后来消失或降为零时保留旧记录并提示异常。原始三星记录更换 UID 可能需要手动清理和重建，不能保证不同来源或不同 ID 的记录全局唯一。
 - 手动和后台同步串行，每类独立检查权限并保存状态。WorkManager 默认周期为 1 小时，自动同步由使用者开启，可选 15、30 分钟和 1、3、6、12、24 小时。系统可推迟任务。短暂连接与回读错误使用指数退避，周期任务由 WorkManager 负责重启恢复。
-- Room 保存步数映射、各指标同步状态、最近诊断和 50 条操作记录。原始错误只在本机查看，导出文件不含原始异常、采样值、时间戳或记录 ID。应用关闭备份、排除数据库迁移，清单移除 INTERNET。三星健康、Health Connect 和其他已授权应用有独立的数据策略。
+- Room 保存步数映射、各指标同步状态、最近诊断和 50 条操作记录。原始错误只在本机查看，导出文件不含原始异常、采样值、时间戳或记录 ID。应用关闭备份、排除数据库迁移，AI 接口使用 INTERNET 权限，禁用明文 HTTP。三星健康、Health Connect 和其他已授权应用有独立的数据策略。
 
 ## 在 Android Studio 打开
 
@@ -54,7 +65,7 @@ python3 tools/import_sdk.py /path/to/samsung-health-data-sdk-1.1.0.zip
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-包名为 `com.personal.healthbridge`，中文名为健康桥，默认名称为 Health Bridge。最低 API 29，目标 API 36。在 Android 17 上仍须实测。没有提交任何签名私钥。本机重新构建的 Debug 签名可能不同，无法直接覆盖另一密钥签名的安装。
+包名为 `com.personal.healthbridge`，应用名称为 HealthLink。最低 API 29，目标 API 36。在 Android 17 上仍须实测。没有提交任何签名私钥。本机重新构建的 Debug 签名可能不同，无法直接覆盖另一密钥签名的安装。
 
 
 运行 `python3 tools/check_migration.py` 可用 SQLite 核对初版到 0.2.0 的 Room 迁移 SQL 及旧映射保留情况。

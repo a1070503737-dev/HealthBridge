@@ -1,5 +1,6 @@
 package com.personal.healthbridge
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -46,7 +47,7 @@ private fun period(mins: Int) = if (mins < 60) "$mins 分钟" else "${mins / 60}
 private fun Long?.steps() = this?.let { "%,d".format(Locale.CHINA, it) } ?: "—"
 
 @Composable
-private fun BridgeTheme(
+internal fun BridgeTheme(
     dynamic: Boolean = false,
     tab: Int = 0,
     select: ((Int) -> Unit)? = null,
@@ -83,7 +84,7 @@ private fun BridgeTheme(
                 Box(Modifier.fillMaxSize().recordPage(backdrop), contentAlignment = Alignment.TopCenter) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.widthIn(max = 600.dp).fillMaxSize().displayCutoutPadding(),
+                        modifier = Modifier.widthIn(max = 600.dp).fillMaxSize().displayCutoutPadding().imePadding(),
                         contentPadding = PaddingValues(
                             start = 18.dp,
                             end = 18.dp,
@@ -109,7 +110,7 @@ private fun BridgeTheme(
 }
 
 @Composable
-private fun Panel(name: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Panel(name: String, content: @Composable ColumnScope.() -> Unit) {
     Surface(color = Color.Transparent, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth().glassPanel()) {
         Column(Modifier.animateContentSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             Text(name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
@@ -154,6 +155,7 @@ class MainActivity : ComponentActivity() {
             var tab by rememberSaveable { mutableIntStateOf(0) }
             val prefs = remember { getSharedPreferences("theme", MODE_PRIVATE) }
             var dynamic by remember { mutableStateOf(prefs.getBoolean("dynamic", false)) }
+            val openCoach = { startActivity(Intent(this, AdvisorActivity::class.java)) }
             val ready = !s.busy
             val active = ready && s.selected.isNotEmpty()
             val probe = remember(rows) { rows.find { it.metric == "HEART_PROBE" } }
@@ -165,7 +167,7 @@ class MainActivity : ComponentActivity() {
                 overlay = {
                     if (confirm > 0) AlertDialog(onDismissRequest = { confirm = 0 },
                         title = { Text(if (confirm == 1) "清理所选指标？" else "确认永久清除？") },
-                        text = { Text("全部日期的${s.selected.joinToString("、") { it.label }}。仅清除健康桥写入的记录及相应映射，其他应用不受影响。") },
+                        text = { Text("全部日期的${s.selected.joinToString("、") { it.label }}。仅清除 HealthLink 写入的记录及相应映射，其他应用不受影响。") },
                         confirmButton = { TextButton({
                             if (confirm == 1) confirm = 2 else { confirm = 0; model.clear() }
                         }) { Text(if (confirm == 1) "继续" else "永久清除") } },
@@ -180,6 +182,12 @@ class MainActivity : ComponentActivity() {
                             Text(listOf("本机数据   ·   上海时间", "三星健康   →   Health Connect",
                                 "最近结果与本机诊断", "外观、隐私与数据管理")[tab], style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (tab == 0) FilledTonalButton(onClick = openCoach, enabled = ready,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+                            Icon(painterResource(R.drawable.ic_sparkle), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("AI 分析")
                         }
                     }
                 }
@@ -262,7 +270,7 @@ class MainActivity : ComponentActivity() {
                     item(key = "steps_check") {
                         Panel("今日步数核验") {
                             Field("三星健康", s.source.steps())
-                            Field("健康桥回读", s.checked.steps())
+                            Field("HealthLink 回读", s.checked.steps())
                             Action("读取今日三星步数", ready, model::read)
                             Action("验证今日步数", ready, model::verify)
                         }
@@ -327,6 +335,12 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    item(key = "coach") {
+                        Panel("AI 运动与饮食建议") {
+                            Text("可选联网功能。只有确认发送后，所选健康摘要才会交给你配置的模型服务。", style = MaterialTheme.typography.bodyMedium)
+                            Action("配置接口与分析", ready, openCoach)
+                        }
+                    }
                     item(key = "privacy") {
                         Panel("本地数据与隐私") {
                             Field("应用内截图", "已允许")
@@ -334,24 +348,24 @@ class MainActivity : ComponentActivity() {
                             HorizontalDivider()
                             Text("诊断日志", fontWeight = FontWeight.Medium)
                             Text("导出只包含版本、状态与错误代码，原始心率错误留在本机。请选择本地目录。", style = MaterialTheme.typography.bodyMedium)
-                            Action("导出脱敏诊断日志", ready) { export.launch("health-bridge.txt") }
+                            Action("导出脱敏诊断日志", ready) { export.launch("HealthLink.txt") }
                         }
                     }
                     item(key = "cleanup") {
                         Panel("数据清理") {
-                            Text("清理会暂停自动同步，删除已选指标下健康桥写入的全部日期记录。其他应用的数据保留。",
+                            Text("清理会暂停自动同步，删除已选指标下 HealthLink 写入的全部日期记录。其他应用的数据保留。",
                                 style = MaterialTheme.typography.bodyMedium)
                             OutlinedButton({ confirm = 1 }, enabled = active, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                                Text("清除健康桥写入的数据", color = MaterialTheme.colorScheme.error)
+                                Text("清除 HealthLink 写入的数据", color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
                     item(key = "about") {
-                        Panel("关于健康桥") {
+                        Panel("关于 HealthLink") {
                             Field("应用版本", "v${BuildConfig.VERSION_NAME}")
                             Field("Samsung Health Data SDK", "1.1.0")
                             Field("时区", "Asia/Shanghai")
-                            Text("三星健康   →   健康桥   →   Health Connect", style = MaterialTheme.typography.bodySmall)
+                            Text("三星健康   →   HealthLink   →   Health Connect", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -367,10 +381,11 @@ class PrivacyActivity : ComponentActivity() {
         setContent {
             BridgeTheme {
                 item {
-                    Panel("健康桥 · 数据与隐私") {
+                    Panel("HealthLink · 数据与隐私") {
                         Text("应用读取所选的心率、睡眠、步数、距离、消耗、基础代谢、血氧、运动、体重、体脂、血压和血糖，以原始时间写入 Health Connect。")
                         Text("读取目标用于本地看板、去重、核对和补写。体重与体脂会比对其他来源。开启定时任务后需要后台读取。历史读取用于恢复过去 30 天的记录。")
-                        Text("不联网。步数映射、同步状态与诊断仅保存在本机。可在设置中删除健康桥写入的数据，或在系统与三星健康撤销权限。")
+                        Text("同步与看板在本机运行。可选的 AI 分析会在你确认后，将预览中的健康摘要和个人补充发送给你配置的模型服务商，服务方可能留存。测试连接仅发送固定测试语句。API 密钥由 Android Keystore 加密保护，配置可在 AI 分析页删除。")
+                        Text("步数映射、同步状态与诊断仅保存在本机。可在设置中删除 HealthLink 写入的数据，或在系统与三星健康撤销权限。")
                         Button({ finish() }) { Text("返回") }
                     }
                 }

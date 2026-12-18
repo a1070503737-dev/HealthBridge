@@ -1,5 +1,22 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
-    <path android:fillColor="#126965" android:pathData="M26,0H70Q96,0 96,26V70Q96,96 70,96H26Q0,96 0,70V26Q0,0 26,0Z"/>
-    <path android:strokeColor="#A3EEE3" android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="@android:color/transparent" android:pathData="M17,60H79 M30,34V69 M66,34V69 M17,48Q25,47 30,34Q48,61 66,34Q71,47 79,48"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M48,36L40,28C34,21 43,15 48,21C53,15 62,21 56,28Z"/>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
+    <path android:pathData="M32,0H64C87,0 96,9 96,32V64C96,87 87,96 64,96H32C9,96 0,87 0,64V32C0,9 9,0 32,0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="48" android:startY="0" android:endX="48" android:endY="96"
+                android:startColor="#FFFFFF" android:endColor="#F5F6FA"/>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M54,70C50,70 22,51 22,32C22,21 30,14 40,14C46,14 51,17 54,22C58,17 62,14 69,14C79,14 86,22 86,32C86,51 58,70 54,70Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="22" android:startY="19.6" android:endX="51.44" android:endY="70">
+                <item android:offset="0" android:color="#FF7159"/>
+                <item android:offset="0.45" android:color="#FF3B56"/>
+                <item android:offset="1" android:color="#EB1459"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <group android:rotation="-38" android:pivotX="54" android:pivotY="40">
+        <path android:pathData="M50.5,33H45C35.66,33 35.66,47 45,47H50.5 M57.5,33H63C72.34,33 72.34,47 63,47H57.5 M47,40H61" android:strokeColor="#FFFFFF" android:strokeWidth="4.2"
+            android:strokeLineCap="round" android:fillColor="@android:color/transparent"/>
+    </group>
 </vector>

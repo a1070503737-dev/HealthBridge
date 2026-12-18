@@ -215,7 +215,7 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
     fun export(uri: Uri) = action("日志导出") {
         val s = state.value
         val report = buildString {
-            appendLine("Health Bridge ${BuildConfig.VERSION_NAME} / API ${Build.VERSION.SDK_INT}")
+            appendLine("HealthLink ${BuildConfig.VERSION_NAME} / API ${Build.VERSION.SDK_INT}")
             appendLine("Samsung ${s.version} · ${s.sdk} / HC ${s.hc} · background=${s.background}")
             statuses.value.forEach {
                 appendLine("${it.metric} ${it.result}")

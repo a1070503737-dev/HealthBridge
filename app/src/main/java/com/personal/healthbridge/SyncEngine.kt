@@ -121,7 +121,7 @@ internal class SyncCoordinator(
                                 if (snapshot == null || snapshot.total == 0L) {
                                     if (target.hasSteps(Day(range.date, SHANGHAI))) {
                                         throw Problem("SOURCE_GAP",
-                                            "先前写入的区间现在缺失或为零，已保留原记录并暂停。请核对三星数据，必要时清理健康桥记录后重试。")
+                                            "先前写入的区间现在缺失或为零，已保留原记录并暂停。请核对三星数据，必要时清理 HealthLink 记录后重试。")
                                     }
                                     continue
                                 }
@@ -178,7 +178,7 @@ internal class SyncCoordinator(
                     detail = when (type) {
                         Metric.HEART -> "采样点 ${stats.points} 个，按小时保存"
                         Metric.SLEEP -> "睡眠分期 ${stats.points} 段"
-                        Metric.EXERCISE -> if (measuredExercise) "运动时段匹配健康桥心率 ${stats.points} 个采样点"
+                        Metric.EXERCISE -> if (measuredExercise) "运动时段匹配 HealthLink 心率 ${stats.points} 个采样点"
                             else "未核对心率，请同时开启心率并授权"
                         else -> "目标比对完成"
                     }

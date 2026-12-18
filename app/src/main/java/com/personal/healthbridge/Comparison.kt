@@ -58,7 +58,7 @@ data class RecordPlan(
     val skipped: Int
 )
 
-// Existing contains only Health Bridge records, other is used only for comparison.
+// Existing contains only HealthLink records, other is used only for comparison.
 fun planRecords(metric: String, items: List<Candidate>, existing: Map<String, Record>,
                 other: List<Record>, versionFloor: Long): RecordPlan {
     var skipped = 0

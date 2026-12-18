@@ -72,7 +72,7 @@ class Connect(private val context: Context, private val ledger: Ledger) : SyncTa
                     r.metadata.clientRecordId == slot.id && slot.start >= day.start && slot.end <= day.end &&
                     r.startZoneOffset == day.zone.rules.getOffset(slot.start) &&
                     r.endZoneOffset == day.zone.rules.getOffset(slot.end),
-                    "HC_ORIGIN_RANGE", "回读来源、标识或时区不一致，已停止。请核对健康桥在系统中的记录。")
+                    "HC_ORIGIN_RANGE", "回读来源、标识或时区不一致，已停止。请核对 HealthLink 在系统中的记录。")
                 records.add(Entry(slot, r.metadata.clientRecordVersion))
             }
             token = result.pageToken?.takeIf { it.isNotBlank() }

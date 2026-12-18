@@ -1,24 +1,28 @@
-# 健康桥 0.3.2 验证报告
+# HealthLink 0.4.0 验证报告
 
 ## 已执行的检查
 
 | 检查 | 实际结果 |
 | --- | --- |
-| 构建 | Linux x86_64，OpenJDK 21，Gradle 8.14.3，AGP 8.13.2，Kotlin 2.3.10，KSP 2.3.16，Android SDK 36，minSdk 29 |
+| 构建 | Linux x86_64，Corretto 21，Gradle 8.14.3，AGP 8.13.2，Kotlin 2.3.10，KSP 2.3.16，Android SDK 36，minSdk 29 |
 | 依赖 | 官方 Samsung Health Data SDK 1.1.0，AndroidX Health Connect 1.1.0，Room 2.8.5，WorkManager 2.11.2 |
-| 最终命令 | `./gradlew --console=plain testDebugUnitTest assembleDebug lintDebug`（另已验证 `assembleRelease` R8 混淆构建），BUILD SUCCESSFUL |
-| JVM | StepsTest 10 项、SyncTest 18 项和 DashboardTest 8 项，合计 36 项，0 失败、0 错误、0 跳过 |
+| 最终命令 | `gradle --offline --console=plain testDebugUnitTest assembleDebug lintDebug`，BUILD SUCCESSFUL |
+| JVM | StepsTest 10 项、SyncTest 19 项、DashboardTest 8 项和 AdviceTest 10 项，合计 47 项，0 失败、0 错误、0 跳过 |
 | SQLite | 从 Room v1 JSON 建库，执行应用内迁移 SQL，再与 v2 表结构比对，旧映射和事件保留。未在 Android 设备打开数据库 |
 | Android Lint | 0 错误、0 代码/资源警告（仅 7 条依赖更新提示） |
-| APK | com.personal.healthbridge，versionCode 5，Debug，35,630,194 字节。apksigner 签名、zipalign 检查通过（使用新构建环境 Debug 证书） |
-| 权限 | 12 项读写及历史、后台读取已声明，最终 APK 无 INTERNET |
+| APK | com.personal.healthbridge，versionCode 7，Debug，36,659,868 字节。默认名称与中文名称均为 HealthLink。签名与 0.3.3 相同，zipalign、DEX 和压缩包校验通过 |
+| 权限 | 12 项读写及历史、后台读取已声明，新增 INTERNET 用于按需调用模型接口，禁止明文 HTTP |
 | 设备 | 当前 ADB 未发现授权真机，未调用真实设备的三星服务及 Health Connect |
 
-APK SHA-256 为 `ba07e3d2ddc627b7fb386c1ca84e0c506e395e69bf111a21855de8fecce23685`。Debug 证书 SHA-256 为 `35f8a57f813c632d1b2d8828384efc6550d825c84859f764facbd0a4860b0002`。未构建正式发布签名版（已补充 R8 混淆配置并验证 `assembleRelease`）。
+APK SHA-256 为 `c8c91bd70aed7c908851b89116cda7da8a7c893f859735187edee394553c4c38`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。未构建正式发布签名版。
 
-## 0.3.2 改动与验证范围
+## 本版范围与限制
 
-本版完成全量审查与优化：补齐三星聚合分页与同源缓存、全指标值域校验/睡眠分期裁剪/血氧血糖去重、跨窗口写后回读边界与全天步数 `SOURCE_GAP` 检测、单点脏数据检查点推进及后台同步状态联动；补全 50 种运动中文名、修复悬浮玻璃模糊滚动刷新与看板重复拉取/闪烁、迁至 `LazyColumn` Edge-to-Edge 布局并补齐深色启动主题与自适应图标。以上 JVM 测试不涉及安卓真机渲染与真实三星/HC 服务调用。
+基于 0.3.3 源码，保留签名选项及 kotlin-parcelize。更名为 HealthLink 并使用新图标。可选 AI 功能单独读取 Health Connect，按天汇总，只允许手动确认发送。
+
+AdviceTest 在本机 JVM 检查地址与凭据格式、缺失授权、摘要数据范围、时间窗口、跨夜睡眠、运动标题排除、请求体一致性及错误处理。使用测试连接对象核对 POST、鉴权、无缓存、重定向拦截与返回解析，不经过真实模型服务。
+
+没有连接获授权手机，未验证覆盖安装、启动图标、系统密钥库、手机网络、真实模型的兼容性或建议质量。真机测试时先测试空白连接，再检查预览与本机记录。确认仅选定项出现，取消后无模型请求，撤销读取权限后不能继续提交。检查导出日志不含密钥、补充说明或模型回复。
 
 ## 看板验证
 
@@ -31,7 +35,7 @@ DashboardTest 覆盖 12 项汇总与单位、空数据、状态分类、上海�
 3. 选有历史数据的日期，核对心率、睡眠、活动、运动中文名和身体测量。来回切换日期和刷新，确认 Health Connect 没有新增写入，空白日期无虚构零值。
 4. 验证取消读取权限、同步失败、后台同步进行中状态展示与跨零点后显示，确定状态和所选日数据没有混淆。
 
-## 0.3.2 逐项真机状态
+## 0.4.0 逐项真机状态
 
 | 数据 | 真机证据 | 验收标准 |
 | --- | --- | --- |
@@ -52,9 +56,9 @@ DashboardTest 覆盖 12 项汇总与单位、空数据、状态分类、上海�
 
 ## 真机去重验证
 
-1. 选一个已结束且有步数的日期。先核对三星健康，再在 Health Connect 查看来源为健康桥的明细，按该日期合计。
+1. 选一个已结束且有步数的日期。先核对三星健康，再在 Health Connect 查看来源为 HealthLink 的明细，按该日期合计。
 2. 连续两次「重新核对并补写最近 30 天」，源数据不变的小时应跳过。该日每小时最多一条，总步数不翻倍。当天新增步数或其他日期补写可能改变全局写入数。
-3. 对已缺失的日期运行补写，再运行一次。第一遍恢复，第二遍仍是单份。无需为测试删除完整历史。若三星已没有源数据，健康桥无法恢复。
-4. 找到 Fitdays 已直写的体重和体脂，按毫秒时间戳和同单位值核对。应只保留其他应用的那份。若健康桥先写入，等 Fitdays 同步后再补查同一日期，核对仅健康桥的重复项被移除。
+3. 对已缺失的日期运行补写，再运行一次。第一遍恢复，第二遍仍是单份。无需为测试删除完整历史。若三星已没有源数据，HealthLink 无法恢复。
+4. 找到 Fitdays 已直写的体重和体脂，按毫秒时间戳和同单位值核对。应只保留其他应用的那份。若 HealthLink 先写入，等 Fitdays 同步后再补查同一日期，核对仅 HealthLink 的重复项被移除。
 5. 同步运动和心率后，检查运动时段匹配数量。Health Connect 通过重叠时间组织会话和心率，不额外复制第二套运动心率。
 6. 在「同步记录」检查每个指标是否已核对。没有源数据、权限不足或目标回读失败均不能作为通过的证据。

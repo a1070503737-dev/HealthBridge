@@ -58,9 +58,9 @@ fun plan(snapshot: Snapshot, remote: List<Entry>, local: List<Entry>): Plan {
     val ids = slots.map { it.id }.toSet()
     val old = remote.associateBy { it.slot.id }
     val saved = local.associateBy { it.slot.id }
-    ensure(old.size == remote.size && ids.size == slots.size, "DUPLICATE_ID", "发现重复区间，请检查健康桥记录。")
+    ensure(old.size == remote.size && ids.size == slots.size, "DUPLICATE_ID", "发现重复区间，请检查 HealthLink 记录。")
     ensure(ids.containsAll(old.keys + saved.keys), "SOURCE_GAP",
-        "先前写入的区间现在缺失或为零，已保留原记录并暂停。请核对三星数据，必要时清理健康桥记录后重试。")
+        "先前写入的区间现在缺失或为零，已保留原记录并暂停。请核对三星数据，必要时清理 HealthLink 记录后重试。")
     ensure(slots.isNotEmpty(), "NO_STEPS", "今天还没有正步数，未执行写入。")
     val changes = mutableListOf<Entry>()
     val expected = slots.map { s ->
@@ -78,6 +78,6 @@ fun plan(snapshot: Snapshot, remote: List<Entry>, local: List<Entry>): Plan {
 fun verify(expected: List<Entry>, actual: List<Entry>): Long {
     ensure(expected.isNotEmpty() && expected.size == actual.size &&
         expected.sortedBy { it.slot.start } == actual.sortedBy { it.slot.start },
-        "READBACK_MISMATCH", "健康桥记录的数量、时间、版本或步数不一致。可能已有部分写入，请重新同步并核验。")
+        "READBACK_MISMATCH", "HealthLink 记录的数量、时间、版本或步数不一致。可能已有部分写入，请重新同步并核验。")
     return actual.sumOf { it.slot.count }
 }

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 96 96">
+<defs>
+<linearGradient id="heart" x1="0%" y1="10%" x2="46%" y2="100%">
+<stop offset="0" stop-color="#ff7159"/><stop offset=".45" stop-color="#ff3b56"/><stop offset="1" stop-color="#eb1459"/>
+</linearGradient>
+<linearGradient id="white" x1="50%" y1="0" x2="50%" y2="1">
+<stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f5f6fa"/>
+</linearGradient></defs>
+<path id="tile" fill="url(#white)" d="M32,0H64C87,0 96,9 96,32V64C96,87 87,96 64,96H32C9,96 0,87 0,64V32C0,9 9,0 32,0Z"/>
+<path id="core" fill="url(#heart)" d="M54,70C50,70 22,51 22,32C22,21 30,14 40,14C46,14 51,17 54,22C58,17 62,14 69,14C79,14 86,22 86,32C86,51 58,70 54,70Z"/>
+<path id="link" transform="rotate(-38 54 40)" d="M50.5,33H45C35.66,33 35.66,47 45,47H50.5 M57.5,33H63C72.34,33 72.34,47 63,47H57.5 M47,40H61" stroke="#fff" stroke-width="4.2" fill="none" stroke-linecap="round"/>
+</svg>

@@ -110,7 +110,7 @@ private fun sleep(rows: List<SleepSessionRecord>): Reading {
         "含清醒 · ${sessions.size} 段", lines)
 }
 
-internal fun ExerciseSessionRecord.kind() = when (exerciseType) {
+internal fun ExerciseSessionRecord.kind(allowTitle: Boolean = true) = when (exerciseType) {
     ExerciseSessionRecord.EXERCISE_TYPE_BADMINTON -> "羽毛球"
     ExerciseSessionRecord.EXERCISE_TYPE_BASEBALL -> "棒球"
     ExerciseSessionRecord.EXERCISE_TYPE_BASKETBALL -> "篮球"
@@ -155,8 +155,8 @@ internal fun ExerciseSessionRecord.kind() = when (exerciseType) {
     ExerciseSessionRecord.EXERCISE_TYPE_VOLLEYBALL -> "排球"
     ExerciseSessionRecord.EXERCISE_TYPE_WALKING -> "步行"
     ExerciseSessionRecord.EXERCISE_TYPE_YOGA -> "瑜伽"
-    ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT -> title?.takeIf { it.isNotBlank() } ?: "其他运动"
-    else -> title?.takeIf { it.isNotBlank() } ?: "运动类型 $exerciseType"
+    ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT -> title?.takeIf { allowTitle && it.isNotBlank() } ?: "其他运动"
+    else -> title?.takeIf { allowTitle && it.isNotBlank() } ?: if (allowTitle) "运动类型 $exerciseType" else "其他运动"
 }
 
 // Derive a read-only view. Never feed dashboard totals back into the transfer pipeline.
@@ -185,7 +185,7 @@ fun summarize(
     }
     if (rows.isEmpty()) return Reading()
     fun scaleOrigin(r: Record) = when (val id = r.metadata.dataOrigin.packageName) {
-        BuildConfig.APPLICATION_ID -> "健康桥"
+        BuildConfig.APPLICATION_ID -> "HealthLink"
         "" -> "来源未知"
         else -> originLabel(id)
     }

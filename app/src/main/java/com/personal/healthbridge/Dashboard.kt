@@ -270,7 +270,7 @@ private fun MetricDetails(metric: Metric, date: LocalDate, reading: Reading, sta
                         Text(status.detail, style = fonts.bodyMedium)
                     }
                     HorizontalDivider()
-                    Text(if (metric.scale) "Health Connect · 包含其他应用，同时间同值已合并" else "Health Connect · 仅健康桥写入",
+                    Text(if (metric.scale) "Health Connect · 包含其他应用，同时间同值已合并" else "Health Connect · 仅 HealthLink 写入",
                         style = fonts.bodySmall, color = colors.onSurfaceVariant)
                     if (metric == Metric.SLEEP) Text("睡眠按结束日期归类，总时长包含会话中的清醒时间。", style = fonts.bodySmall)
                 }
@@ -360,7 +360,7 @@ fun Dashboard(model: BridgeModel, state: State, rows: List<SyncStatus>, manage: 
                     }
                 }
             }
-            Text("数据来自本机 Health Connect。体重和体脂包含其他应用写入的记录，其他指标仅显示健康桥写入的记录。",
+            Text("数据来自本机 Health Connect。体重和体脂包含其他应用写入的记录，其他指标仅显示 HealthLink 写入的记录。",
                 style = fonts.bodySmall, color = colors.onSurfaceVariant)
         }
     }

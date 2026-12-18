@@ -247,7 +247,7 @@ class SyncTest {
         order.clear()
         val combo = coordinator.sync(listOf(Metric.EXERCISE, Metric.HEART))
         assertEquals(listOf(Metric.HEART, Metric.EXERCISE), order)
-        assertTrue(combo.last().detail.contains("匹配健康桥心率"))
+        assertTrue(combo.last().detail.contains("匹配 HealthLink 心率"))
 
         coordinator.clear(listOf(Metric.STEPS))
         assertTrue(ledger.logged.any { it.action == "清理所选数据" && it.code == "OK" })

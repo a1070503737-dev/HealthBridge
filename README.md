@@ -2,7 +2,7 @@
 
 # HealthLink
 
-国行三星健康 → HealthLink → Health Connect。个人开发项目 **0.4.3**，包名 `com.personal.healthbridge`。同步与看板在手机本地运行，不反向写入。AI 分析和版本更新是可选联网功能。
+国行三星健康 → HealthLink → Health Connect。个人开发项目 **0.4.4**，包名 `com.personal.healthbridge`。同步与看板在手机本地运行，不反向写入。AI 分析和版本更新是可选联网功能。
 
 [安装与权限](docs/INSTALL.md) · [构建、真机状态及去重验证](docs/TESTING.md)
 

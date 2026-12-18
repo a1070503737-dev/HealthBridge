@@ -88,4 +88,23 @@ class MorningTest {
         assertEquals(today.toString(), Brief.decode(oldBrief).range)
         assertEquals("2026-12-25 至 2026-12-31", Brief.decode(oldBrief.replace("false","true")).range)
     }
+
+    @Test fun initialScheduleUsesDelayWithoutOverrideAndSubsequentCalibratesWallClock() {
+        val id = java.util.UUID.randomUUID()
+        val scheduled = plan.copy(id = id.toString())
+        val initial = scheduled.initialRequest(atEight.minusSeconds(3600))
+        assertEquals(id, initial.id)
+        assertEquals(3_600_000L, initial.workSpec.initialDelay)
+        assertEquals(Long.MAX_VALUE, initial.workSpec.nextScheduleTimeOverride)
+
+        val immediate = scheduled.initialRequest(atEight.plusSeconds(30))
+        assertEquals(0L, immediate.workSpec.initialDelay)
+        assertEquals(Long.MAX_VALUE, immediate.workSpec.nextScheduleTimeOverride)
+
+        val nextSlot = scheduled.next(atEight.plusSeconds(30))
+        val updated = scheduled.nextRequest(nextSlot)
+        assertEquals(id, updated.id)
+        assertEquals(0L, updated.workSpec.initialDelay)
+        assertEquals(nextSlot, updated.workSpec.nextScheduleTimeOverride)
+    }
 }

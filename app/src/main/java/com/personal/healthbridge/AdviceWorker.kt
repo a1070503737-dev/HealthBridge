@@ -17,10 +17,20 @@ internal fun AdvicePlan.permitted(enabled: Collection<Metric>, granted: Set<Stri
 
 private const val WORK_NAME = "healthlink.scheduled.advice"
 
-private fun AdvicePlan.request(nextTime: Long) =
+private fun AdvicePlan.baseBuilder() =
     PeriodicWorkRequestBuilder<AdviceWorker>(periodDays, TimeUnit.DAYS)
         .setId(UUID.fromString(id))
         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+
+// Initial enqueue uses CANCEL_AND_REENQUEUE to replace any previous UUID, which WorkManager
+// rejects when combined with setNextScheduleTimeOverride; use initialDelay for the first slot.
+internal fun AdvicePlan.initialRequest(now: Instant = Instant.now()): PeriodicWorkRequest =
+    baseBuilder()
+        .setInitialDelay((firstAt - now.toEpochMilli()).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+        .build()
+
+internal fun AdvicePlan.nextRequest(nextTime: Long): PeriodicWorkRequest =
+    baseBuilder()
         .setNextScheduleTimeOverride(nextTime)
         .build()
 
@@ -35,7 +45,7 @@ internal fun setAdviceWork(context: Context, plan: AdvicePlan?, recipient: ChatT
     } else {
         try {
             work.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
-                plan.request(plan.firstAt)).result.get()
+                plan.initialRequest()).result.get()
         } catch (_: Exception) {
             settings.setPlan(null)
             throw CoachError("无法启动定时分析，请稍后重试。")
@@ -52,7 +62,7 @@ class AdviceWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val plan = settings.plan()?.takeIf { it.id == job } ?: return@withContext Result.success()
             val now = Instant.now()
             // Reset to the next Shanghai wall-clock slot, even after a delayed execution.
-            WorkManager.getInstance(applicationContext).updateWork(plan.request(plan.next(now))).get()
+            WorkManager.getInstance(applicationContext).updateWork(plan.nextRequest(plan.next(now))).get()
             val slot = plan.dueSlot(now) ?: return@withContext Result.success()
             val recipient = settings.target() ?: return@withContext Result.success()
             val connect = Connect(applicationContext, BridgeDatabase.get(applicationContext).ledger())

@@ -2,9 +2,11 @@
 
 # HealthLink
 
-国行三星健康 → HealthLink → Health Connect。个人开发项目 **0.7.0**，包名 `com.personal.healthbridge`。同步与看板在手机本地运行，不反向写入。AI 分析和版本更新是可选联网功能。
+国行三星健康 → HealthLink → Health Connect。个人开发项目 **0.8.0**，包名 `com.personal.healthbridge`。同步与看板在手机本地运行，不反向写入。AI 分析和版本更新是可选联网功能。
 
-[安装与权限](docs/INSTALL.md) · [构建、真机状态及去重验证](docs/TESTING.md)
+[手表安装与直连](docs/WATCH.md) · [安装与权限](docs/INSTALL.md) · [构建、真机状态及去重验证](docs/TESTING.md)
+
+**新增手表心率直连**。手机「同步 → 同步配置」开启接收，另在 Wear OS 4 以上手表安装 HealthLink-Wear-0.8.0.apk。使用系统 Health Services 采样，以已配对设备间的加密蓝牙发送。支持单次测量和可选的后台分批采样。手机按同一小时 ID 与三星记录合并。国行实机兼容性待验证。
 
 ## 第一次使用
 

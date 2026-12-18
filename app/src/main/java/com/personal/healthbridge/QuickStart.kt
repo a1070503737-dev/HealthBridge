@@ -34,7 +34,7 @@ internal fun State.setupStep(): SetupStep = when {
 
 internal fun needsSetup(selected: List<Metric>, rows: List<SyncStatus>): Boolean =
     selected.isEmpty() || rows.none { row ->
-        selected.any { it.name == row.metric } && row.result in setOf("OK", "EMPTY")
+        (selected.any { it.name == row.metric } || (row.metric == "WATCH" && Metric.HEART in selected)) && row.result in setOf("OK", "EMPTY")
     }
 
 @Composable

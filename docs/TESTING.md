@@ -1,4 +1,31 @@
-# HealthLink 0.7.0 验证报告
+# HealthLink 0.8.0 验证报告
+
+本次在 0.7.0 基础上加入手表端与手机接收。具体安装步骤见[手表说明](WATCH.md)。ADB 未发现已授权设备，**没有进行国行 Watch 7 与 S26 Ultra 真机联调**。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 构建 | Gradle 8.14.3，JDK 21，Android SDK 36。手机 minSdk 29，手表 minSdk 33。Debug 与 Release 均已完成 |
+| 核心依赖 | Samsung Health Data SDK 1.1.0、AndroidX Health Connect 1.1.0、Health Services Client 1.1.0、WorkManager 2.11.2 |
+| JVM | 91 项全部通过。原有 83 项和新增 8 项。没有跳过 |
+| 直连协议 | 双向内存流实际运行配对、600 点批次、认证错误和写入失败不确认的分支。未模拟蓝牙成功 |
+| 去重 | 重发保留 ID 与版本、三星迟到替换同秒手表点、跨上海零点分桶、非法读数和跨窗口拒绝 |
+| 额外隔离测试 | Robolectric 4.16.1，API 36。3 项通过。手表页面渲染、SQLite 关库重开后按值确认与过期清理、Health Services 样本时间换算及无接触过滤。测试样本只用于测试环境 |
+| SQLite | `python3 tools/check_migration.py` 通过，Room v1 到 v2 的原始映射及操作事件保留 |
+| Android Lint | app 0 errors, 15 warnings / wear 0 errors, 13 warnings |
+| 手机 Release | 4,240,270 字节，SHA-256 `9d6e74fa8b58b45eac7c8c2e99ff641bbb18b4586845277828e81cb6cb0edff4` |
+| Wear Release | 27,287,374 字节，SHA-256 `87588848063ffea49cbba4aa4785aa240a77445c8d9c791920186ac540051141`。声明手表硬件要求，无 INTERNET 权限 |
+| 签名 | 包名 com.personal.healthbridge，versionCode 15。均关闭调试，证书与手机 0.7.0 的个人开发证书相同。apksigner、zipalign 和 ZIP 校验通过 |
+
+## 手表验收清单
+
+1. 手机保持三星健康关闭，手表连接后点「测一次」。检查两端显示的采样时间、手机核验结果与 Health Connect 来源为 HealthLink 的心率记录。
+2. 手机停止接收，手表再测一次。恢复接收后重发，同一秒不应重复增加。再打开三星健康完成同步，反复执行两次普通同步，检查直连补充点仍在，重叠秒的三星样本不重复。以采样点对照，不要仅看小时记录数。
+3. 允许后台心率后，确认手表显示已注册。熄屏、重启、离线后恢复，核对时间戳、后台送达及耗电。拒绝后台权限时确认只能单次测量。手机撤回心率权限后，手表不应将传输失败显示成确认成功。
+4. 如需测试清理，请仅在可删除的测试数据上执行。验证解除绑定、清除指定指标不会删除其他应用的记录，清理前的待发点不会重新导入。
+
+以下是上一版本留存的验证记录。旧版哈希和测试数量只对应 0.7.0。
+
+## 0.7.0 验证归档
 
 ## 已执行的检查
 

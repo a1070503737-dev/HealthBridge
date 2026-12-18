@@ -177,7 +177,7 @@ class MainActivity : ComponentActivity() {
             val openSync = { syncSection = SyncSection.CONFIG; tab = 2 }
             val samsung: () -> Unit = { lifecycleScope.launch { model.samsungPermission(this@MainActivity) } }
             val connect = { model.requestConnect { hc.launch(it) } }
-            val last = rows.filter { row -> s.selected.any { it.name == row.metric } }.maxOfOrNull { it.attempted }
+            val last = rows.filter { row -> s.selected.any { it.name == row.metric } || (row.metric == "WATCH" && Metric.HEART in s.selected) }.maxOfOrNull { it.attempted }
             BackHandler(enabled = tab != 0 && confirm == 0 && !editingGoals) { tab = 0 }
 
             LaunchedEffect(lifecycle) {
@@ -415,6 +415,7 @@ class PrivacyActivity : ComponentActivity() {
                     Panel("HealthLink · 数据与隐私") {
                         Text("应用读取所选的心率、睡眠、步数、距离、消耗、基础代谢、血氧、运动、体重、体脂、血压和血糖，以原始时间写入 Health Connect。")
                         Text("读取目标用于本地看板、去重、核对和补写。体重与体脂会比对其他来源。开启定时任务后需要后台读取。历史读取用于恢复过去 30 天的记录。")
+                        Text("可选的手表直连通过已配对设备间的加密蓝牙传输心率。手表只补传最近 7 天，手机按 32 天窗口缓存直连样本用于本地去重，写入时淘汰过期样本。清理心率会同时停止接收和清空手机缓存。")
                         Text("同步与看板在本机运行。手动 AI 分析须预览并确认。定时分析默认关闭，单独授权后会自动向选定模型发送所选指标的每日摘要，不包含手填补充。服务方可能留存或计费。最新回复加密保存在本机，可在看板清除。测试连接仅发送固定测试语句。API 密钥由 Android Keystore 加密保护，配置可在 AI 分析页删除。")
                         Text("应用更新访问 GitHub 的正式发行信息及安装包，不发送健康数据或 API 密钥。自动检查默认关闭，下载和安装均需手动确认。")
                         Text("步数映射、同步状态与诊断仅保存在本机。可在设置中删除 HealthLink 写入的数据，或在系统与三星健康撤销权限。")

@@ -75,7 +75,7 @@ fun MetricIcon(metric: Metric) {
 }
 
 @Composable
-private fun Check.tint() = when (this) {
+internal fun Check.tint() = when (this) {
     Check.VERIFIED -> if (isSystemInDarkTheme()) Color(0xff73e0c5) else Color(0xff0f7162)
     Check.EMPTY -> if (isSystemInDarkTheme()) Color(0xffffc989) else Color(0xff925416)
     Check.FAILED -> colors.error
@@ -83,7 +83,7 @@ private fun Check.tint() = when (this) {
 }
 
 @Composable
-private fun CheckLabel(check: Check) {
+internal fun CheckLabel(check: Check) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.size(6.dp).background(check.tint(), CircleShape))
         Text(check.text, style = fonts.labelMedium, color = check.tint())
@@ -91,8 +91,8 @@ private fun CheckLabel(check: Check) {
 }
 
 @Composable
-private fun Overview(checks: List<Check>, filter: Check?, last: Long?, enabled: Boolean,
-                     choose: (Check?) -> Unit, sync: () -> Unit) {
+internal fun SyncOverviewCard(checks: List<Check>, filter: Check?, last: Long?, enabled: Boolean,
+                              choose: (Check?) -> Unit, sync: () -> Unit) {
     val parts = Check.entries.filter { it != Check.PENDING || it in checks }
     val ring = checks.sorted().map { it.tint() }
     val base = colors.onSurface.copy(.09f)
@@ -194,8 +194,14 @@ private fun MetricCard(metric: Metric, check: Check, reading: Reading, modifier:
 }
 
 @Composable
-private fun DateControl(date: LocalDate, today: LocalDate, minDate: LocalDate, change: (LocalDate) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+internal fun DateControl(
+    date: LocalDate,
+    today: LocalDate,
+    minDate: LocalDate,
+    modifier: Modifier = Modifier,
+    change: (LocalDate) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         IconButton({ change(date.minusDays(1)) }, enabled = date > minDate) {
             Icon(painterResource(R.drawable.ic_left), "前一天")
         }
@@ -283,35 +289,148 @@ private fun MetricDetails(metric: Metric, date: LocalDate, reading: Reading, sta
 }
 
 @Composable
-fun Dashboard(model: BridgeModel, state: State, rows: List<SyncStatus>, manage: () -> Unit) {
+internal fun Dashboard(
+    model: BridgeModel,
+    state: State,
+    rows: List<SyncStatus>,
+    today: LocalDate,
+    dayEpoch: Long,
+    onDayChange: (Long) -> Unit,
+    onOpenStats: () -> Unit,
+    onOpenSync: () -> Unit
+) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val targets by model.targets.collectAsStateWithLifecycle()
-    var today by remember { mutableStateOf(LocalDate.now(SHANGHAI)) }
-    var mode by rememberSaveable { mutableStateOf(PeriodMode.DAY) }
-    var day by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
-    var weekOffset by rememberSaveable { mutableIntStateOf(0) }
-    var monthOffset by rememberSaveable { mutableIntStateOf(0) }
     var refresh by remember { mutableIntStateOf(0) }
-    var filter by rememberSaveable(state.selected) { mutableStateOf<Check?>(null) }
     var expanded by rememberSaveable { mutableStateOf<Metric?>(null) }
-    var editingGoals by rememberSaveable { mutableStateOf(false) }
     var hasHistory by remember { mutableStateOf(state.history) }
     val effectiveHistory = state.history || hasHistory
     val minDate = if (effectiveHistory) today.minusDays(365) else today.minusDays(30)
-    val date = LocalDate.ofEpochDay(day).coerceIn(minDate, today)
+    val date = LocalDate.ofEpochDay(dayEpoch).coerceIn(minDate, today)
     val statuses = remember(rows) { rows.associateBy { it.metric } }
     val checks = remember(state.selected, statuses) {
         state.selected.associateWith { checkFor(statuses[it.name]?.result) }
     }
-    // Only reload when selected metrics finish a sync, ignoring HEART_PROBE and unselected metrics.
     val syncStamp = remember(state.selected, statuses) {
         state.selected.map { statuses[it.name]?.attempted }
     }
-    LaunchedEffect(checks) {
-        if (filter == Check.PENDING && Check.PENDING !in checks.values) filter = null
+    val lastSync = remember(state.selected, statuses) {
+        state.selected.mapNotNull { statuses[it.name]?.attempted }.maxOrNull()
     }
-    val visible = state.selected.filter { filter == null || checks[it] == filter }
+    val failedCount = remember(checks) { checks.values.count { it == Check.FAILED } }
     var board by remember(date, state.selected) { mutableStateOf(Board(date)) }
+    var dayScore by remember(date, state.selected, targets) { mutableStateOf<DailyScore?>(null) }
+    var streak by remember { mutableStateOf(StreakSummary()) }
+    var loadedDate by remember { mutableStateOf(date) }
+
+    LaunchedEffect(date, state.selected, targets, lifecycle, state.busy, syncStamp, refresh) {
+        if (lifecycle == Lifecycle.State.RESUMED && !state.busy) {
+            board = board.copy(loading = true)
+            if (date != loadedDate) delay(250)
+            val result = model.readDayBoard(date, state.selected, targets)
+            board = result.board
+            dayScore = result.score
+            hasHistory = result.hasHistory
+            loadedDate = date
+        }
+    }
+    LaunchedEffect(today, targets, lifecycle, state.busy, syncStamp, refresh) {
+        if (lifecycle == Lifecycle.State.RESUMED && !state.busy) {
+            streak = model.readStreak(today, targets)
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        CompactScoreStrip(
+            date = date,
+            today = today,
+            score = dayScore,
+            streak = streak,
+            targets = targets,
+            loading = board.loading,
+            onOpenStats = onOpenStats
+        )
+
+        if (state.selected.isEmpty() || checks.values.all { it == Check.PENDING } || board.readings.values.any { it.error != null }) {
+            Action("前往同步与授权", !state.busy, onOpenSync)
+        }
+
+        if (state.selected.isNotEmpty()) {
+            Column {
+                DateControl(date, today, minDate, Modifier.fillMaxWidth()) { onDayChange(it.toEpochDay()) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("健康指标  ·  ${state.selected.size} 项", style = fonts.titleMedium, fontWeight = FontWeight.Bold)
+                        val syncHint = if (lastSync == null) "尚未同步" else "最近同步 ${shortTime(lastSync)}"
+                        Text(syncHint, style = fonts.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    if (failedCount > 0) {
+                        TextButton(onClick = onOpenSync) {
+                            Text("$failedCount 项异常", color = colors.error)
+                        }
+                    }
+                    IconButton({ refresh++ }, enabled = !state.busy && !board.loading) {
+                        Icon(painterResource(R.drawable.ic_sync), "刷新看板", tint = colors.primary)
+                    }
+                }
+                if (board.loading && !state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            fun reading(m: Metric) = board.readings[m] ?: Reading(caption = if (state.busy) "等待操作完成" else "正在读取")
+            BoxWithConstraints(Modifier.fillMaxWidth().animateContentSize()) {
+                val columns = if (maxWidth < 316.dp || LocalDensity.current.fontScale > 1.18f) 1 else 2
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    state.selected.chunked(columns).forEach { line ->
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            line.forEach { metric ->
+                                MetricCard(metric, checks.getValue(metric), reading(metric), Modifier.weight(1f).fillMaxHeight()) {
+                                    expanded = metric
+                                }
+                            }
+                            if (line.size < columns) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            Text("数据来自本机 Health Connect。体重和体脂包含其他应用写入的记录，其他指标仅显示 HealthLink 写入的记录。",
+                style = fonts.bodySmall, color = colors.onSurfaceVariant)
+        }
+    }
+
+    expanded?.takeIf { it in state.selected }?.let { metric ->
+        val fallback = Reading(caption = if (state.busy) "等待操作完成" else "正在读取")
+        MetricDetails(metric, date, board.readings[metric] ?: fallback, statuses[metric.name]) { expanded = null }
+    }
+}
+
+@Composable
+internal fun StatsScreen(
+    model: BridgeModel,
+    state: State,
+    rows: List<SyncStatus>,
+    today: LocalDate,
+    dayEpoch: Long,
+    onDayChange: (Long) -> Unit,
+    mode: PeriodMode,
+    onModeChange: (PeriodMode) -> Unit,
+    onEditGoals: () -> Unit,
+    onOpenDashboardDay: (LocalDate) -> Unit,
+    onOpenSync: () -> Unit
+) {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val targets by model.targets.collectAsStateWithLifecycle()
+    var weekOffset by rememberSaveable { mutableIntStateOf(0) }
+    var monthOffset by rememberSaveable { mutableIntStateOf(0) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var hasHistory by remember { mutableStateOf(state.history) }
+    val effectiveHistory = state.history || hasHistory
+    val minDate = if (effectiveHistory) today.minusDays(365) else today.minusDays(30)
+    val date = LocalDate.ofEpochDay(dayEpoch).coerceIn(minDate, today)
+    val statuses = remember(rows) { rows.associateBy { it.metric } }
+    val syncStamp = remember(state.selected, statuses) {
+        state.selected.map { statuses[it.name]?.attempted }
+    }
+
+    var dayLoading by remember(date, state.selected, targets) { mutableStateOf(true) }
     var dayScore by remember(date, state.selected, targets) { mutableStateOf<DailyScore?>(null) }
     var streak by remember { mutableStateOf(StreakSummary()) }
     var loadedDate by remember { mutableStateOf(date) }
@@ -334,26 +453,15 @@ fun Dashboard(model: BridgeModel, state: State, rows: List<SyncStatus>, manage: 
         mutableStateOf(PeriodStats(mode, initialPeriodRange.first, initialPeriodRange.second, loading = true))
     }
 
-    LaunchedEffect(lifecycle) {
-        while (lifecycle == Lifecycle.State.RESUMED) {
-            val now = LocalDate.now(SHANGHAI)
-            if (today != now) {
-                if (day == today.toEpochDay()) day = now.toEpochDay()
-                today = now
-                model.checkDate()
-            }
-            delay(30_000)
-        }
-    }
     LaunchedEffect(mode, date, state.selected, targets, lifecycle, state.busy, syncStamp, refresh) {
         if (mode == PeriodMode.DAY && lifecycle == Lifecycle.State.RESUMED && !state.busy) {
-            board = board.copy(loading = true)
-            if (date != loadedDate) delay(250)
+            dayLoading = true
+            if (date != loadedDate) delay(200)
             val result = model.readDayBoard(date, state.selected, targets)
-            board = result.board
             dayScore = result.score
             hasHistory = result.hasHistory
             loadedDate = date
+            dayLoading = false
         }
     }
     LaunchedEffect(mode, today, targets, lifecycle, state.busy, syncStamp, refresh) {
@@ -369,59 +477,40 @@ fun Dashboard(model: BridgeModel, state: State, rows: List<SyncStatus>, manage: 
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        PeriodModeSwitcher(mode) { mode = it }
+        PeriodModeSwitcher(mode, onModeChange)
 
         if (mode == PeriodMode.DAY) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DateControl(date, today, minDate, Modifier.weight(1f)) { onDayChange(it.toEpochDay()) }
+                    IconButton({ refresh++ }, enabled = !state.busy && !dayLoading) {
+                        Icon(painterResource(R.drawable.ic_sync), "刷新评分", tint = colors.primary)
+                    }
+                }
+                if (dayLoading && !state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
             ActivityScoreCard(
                 date = date,
                 today = today,
                 score = dayScore,
                 streak = streak,
                 targets = targets,
-                loading = board.loading,
-                onEditGoals = { editingGoals = true },
-                onSelectDate = { picked -> day = picked.toEpochDay() }
+                loading = dayLoading,
+                onEditGoals = onEditGoals,
+                onSelectDate = { picked -> onDayChange(picked.toEpochDay()) }
             )
-            Overview(checks.values.toList(), filter, state.selected.mapNotNull { statuses[it.name]?.attempted }.maxOrNull(),
-                !state.busy && state.selected.isNotEmpty(), { filter = it }) { model.sync(false) }
-            if (state.selected.isEmpty() || checks.values.all { it == Check.PENDING } || board.readings.values.any { it.error != null }) {
-                Action("选择指标与授权", !state.busy, manage)
-            }
-            if (state.selected.isNotEmpty()) {
-                Column {
-                    DateControl(date, today, minDate) { day = it.toEpochDay() }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${filter?.text ?: "全部指标"}  ·  ${visible.size} 项", style = fonts.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("最近同步状态 · 所选日期数值", style = fonts.bodySmall, color = colors.onSurfaceVariant)
-                        }
-                        if (filter != null) TextButton({ filter = null }) { Text("全部") }
-                        IconButton({ refresh++ }, enabled = !state.busy && !board.loading) {
-                            Icon(painterResource(R.drawable.ic_sync), "刷新看板", tint = colors.primary)
-                        }
-                    }
-                    if (board.loading && !state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-                fun reading(m: Metric) = board.readings[m] ?: Reading(caption = if (state.busy) "等待操作完成" else "正在读取")
-                if (visible.isEmpty()) Text("没有符合该状态的指标。", color = colors.onSurfaceVariant)
-                BoxWithConstraints(Modifier.fillMaxWidth().animateContentSize()) {
-                    val columns = if (maxWidth < 316.dp || LocalDensity.current.fontScale > 1.18f) 1 else 2
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        visible.chunked(columns).forEach { line ->
-                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                line.forEach { metric ->
-                                    MetricCard(metric, checks.getValue(metric), reading(metric), Modifier.weight(1f).fillMaxHeight()) {
-                                        expanded = metric
-                                    }
-                                }
-                                if (line.size < columns) Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-                Text("数据来自本机 Health Connect。体重和体脂包含其他应用写入的记录，其他指标仅显示 HealthLink 写入的记录。",
-                    style = fonts.bodySmall, color = colors.onSurfaceVariant)
-            }
+            DailyScoreBreakdownCard(
+                date = date,
+                today = today,
+                score = dayScore,
+                targets = targets,
+                onOpenDashboard = { onOpenDashboardDay(date) }
+            )
+            Text(
+                "活动评分仅基于本机 Health Connect 已同步记录计算，不会改变 AI 分析发送内容。",
+                style = fonts.bodySmall,
+                color = colors.onSurfaceVariant
+            )
         } else {
             val minWeekOffset = if (effectiveHistory) -26 else -5
             val minMonthOffset = if (effectiveHistory) -12 else -1
@@ -445,28 +534,13 @@ fun Dashboard(model: BridgeModel, state: State, rows: List<SyncStatus>, manage: 
                     if (mode == PeriodMode.WEEK) weekOffset = 0 else monthOffset = 0
                 },
                 onRefresh = { refresh++ },
-                onEditGoals = { editingGoals = true },
+                onEditGoals = onEditGoals,
                 onOpenDay = { chosen ->
-                    day = chosen.toEpochDay()
-                    mode = PeriodMode.DAY
+                    onDayChange(chosen.toEpochDay())
+                    onModeChange(PeriodMode.DAY)
                 },
-                onManagePermissions = manage
+                onManagePermissions = onOpenSync
             )
         }
-    }
-
-    if (mode == PeriodMode.DAY) {
-        expanded?.takeIf { it in state.selected }?.let { metric ->
-            val fallback = Reading(caption = if (state.busy) "等待操作完成" else "正在读取")
-            MetricDetails(metric, date, board.readings[metric] ?: fallback, statuses[metric.name]) { expanded = null }
-        }
-    }
-
-    if (editingGoals) {
-        GoalSettingsSheet(
-            targets = targets,
-            onSave = model::updateTargets,
-            onDismiss = { editingGoals = false }
-        )
     }
 }

@@ -57,11 +57,16 @@ class UpdateTest {
         reject { copy("abc",105_000_000) }
     }
 
-    private class Stub(url: URL, val body: String, val redirect: String? = null) : HttpsURLConnection(url) {
+    private class Stub(
+        url: URL,
+        val body: String,
+        val redirect: String? = null,
+        val status: Int = if (redirect == null) 200 else 302
+    ) : HttpsURLConnection(url) {
         override fun connect() = Unit
         override fun disconnect() = Unit
         override fun usingProxy() = false
-        override fun getResponseCode() = if (redirect == null) 200 else 302
+        override fun getResponseCode() = status
         override fun getHeaderField(name: String?) = if (name == "Location") redirect else null
         override fun getInputStream() = body.byteInputStream()
         override fun getCipherSuite() = "test"
@@ -93,6 +98,63 @@ class UpdateTest {
             Stub(url, if (url.path.endsWith(".txt")) "$digest  $name" else "abc")
         }
         assertEquals(digest,client.download(newestRelease(release,"0.4.2")!!,ByteArrayOutputStream()) { _,_ -> })
+    }
+
+    @Test fun fallbackToWebRedirectWhenApiRateLimitedUpToDate() = runBlocking {
+        val requests = mutableListOf<URL>()
+        val client = ReleaseClient { url ->
+            requests.add(url)
+            when (url.host) {
+                "api.github.com" -> Stub(url, "", status = 403)
+                "github.com" -> Stub(url, "", redirect = "$RELEASE_PAGE/tag/v0.5.0")
+                else -> error("unexpected $url")
+            }
+        }
+        assertNull(client.check("0.5.0"))
+        assertEquals(
+            listOf(
+                "https://api.github.com/repos/$UPDATE_REPO/releases/latest",
+                "$RELEASE_PAGE/latest"
+            ),
+            requests.map(URL::toString)
+        )
+    }
+
+    @Test fun fallbackToWebRedirectAndTagArtifactDownload() = runBlocking {
+        val requests = mutableListOf<URL>()
+        val vName = "HealthLink-0.6.0.apk"
+        val client = ReleaseClient { url ->
+            requests.add(url)
+            when {
+                url.host == "api.github.com" -> Stub(url, "", status = 429)
+                url.toString() == "$RELEASE_PAGE/latest" -> Stub(url, "", redirect = "$RELEASE_PAGE/tag/v0.6.0")
+                url.toString() == "$RELEASE_PAGE/download/v0.6.0/SHA256SUMS.txt" -> Stub(url, "", status = 404)
+                url.toString() == "https://raw.githubusercontent.com/$UPDATE_REPO/v0.6.0/artifacts/SHA256SUMS.txt" ->
+                    Stub(url, "$digest  $vName\n")
+                url.toString() == "https://raw.githubusercontent.com/$UPDATE_REPO/v0.6.0/artifacts/$vName" ->
+                    Stub(url, "abc")
+                else -> error("unexpected $url")
+            }
+        }
+        val info = checkNotNull(client.check("0.5.0"))
+        assertEquals("0.6.0", info.version)
+        assertTrue(info.fromTag)
+        assertNull(info.commit)
+        assertEquals(digest, client.download(info, ByteArrayOutputStream()) { _, _ -> })
+        assertTrue(requests.any { it.toString() == "https://raw.githubusercontent.com/$UPDATE_REPO/v0.6.0/artifacts/$vName" })
+    }
+
+    @Test fun fallbackRejectsUnsafeOrNonStableRedirect() {
+        val badLocations = listOf(
+            "http://github.com/$UPDATE_REPO/releases/tag/v0.6.0",
+            "https://evil.example/$UPDATE_REPO/releases/tag/v0.6.0",
+            "https://github.com/$UPDATE_REPO/releases",
+            "https://github.com/$UPDATE_REPO/releases/tag/v0.6.0-beta",
+            "https://github.com/other/repo/releases/tag/v0.6.0"
+        )
+        for (loc in badLocations) {
+            reject { newestReleaseFromRedirect(loc, "0.5.0") }
+        }
     }
 
     @Test fun blockRedirects() {

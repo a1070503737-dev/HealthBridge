@@ -15,12 +15,22 @@ internal const val RELEASE_PAGE = "https://github.com/$UPDATE_REPO/releases"
 private const val API_ROOT = "https://api.github.com/repos/$UPDATE_REPO"
 private const val APK_LIMIT = 100 * 1024 * 1024L
 private val TAG = Regex("""v(\d{1,6}\.\d{1,6}\.\d{1,6})""")
+private val RELEASE_TAG_PATH = Regex("""^/${Regex.escape(UPDATE_REPO)}/releases/tag/v(\d{1,6}\.\d{1,6}\.\d{1,6})/?$""")
 private val COMMIT = Regex("[a-f0-9]{40}")
 private val HASH = Regex("[a-f0-9]{64}")
 
-internal class UpdateError(val hint: String) : Exception(hint)
+internal class UpdateError(
+    val hint: String,
+    val rateLimited: Boolean = false,
+    val notFound: Boolean = false
+) : Exception(hint)
 
-internal data class UpdateRelease(val version: String, val commit: String?, val notes: String) {
+internal data class UpdateRelease(
+    val version: String,
+    val commit: String?,
+    val notes: String,
+    val fromTag: Boolean = false
+) {
     val filename get() = "HealthLink-$version.apk"
 }
 
@@ -63,6 +73,25 @@ internal fun newestRelease(json: String, installed: String): UpdateRelease? {
         else obj.get("target_commitish")?.asString?.takeIf(COMMIT::matches)
             ?: throw UpdateError("新版缺少安装包或校验文件，请前往发行页。")
     return UpdateRelease(version, commit, notes)
+}
+
+internal fun newestReleaseFromRedirect(location: String, installed: String): UpdateRelease? {
+    val target = try {
+        URL(URL("$RELEASE_PAGE/latest"), location)
+    } catch (_: Exception) {
+        throw UpdateError("无法识别正式版重定向地址。")
+    }
+    if (target.protocol != "https" || target.host != "github.com" || target.userInfo != null ||
+        (target.port != -1 && target.port != 443)) throw UpdateError("已阻止非 GitHub 下载地址。")
+    val version = RELEASE_TAG_PATH.matchEntire(target.path)?.groupValues?.get(1)
+        ?: throw UpdateError("未找到正式发行版。")
+    if (compareVersions(version, installed) <= 0) return null
+    return UpdateRelease(
+        version = version,
+        commit = null,
+        notes = "• GitHub API 当前受限，已通过发行页检测到新版本；下载时仍会严格校验 SHA-256 与签名。",
+        fromTag = true
+    )
 }
 
 internal fun releaseHash(text: String, filename: String): String {
@@ -109,12 +138,16 @@ internal class ReleaseClient(
     private val hosts = setOf("api.github.com", "github.com", "raw.githubusercontent.com",
         "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com")
 
+    private fun checkAllowed(url: URL) {
+        if (url.protocol != "https" || url.host !in hosts || url.userInfo != null ||
+            (url.port != -1 && url.port != 443)) throw UpdateError("已阻止非 GitHub 下载地址。")
+    }
+
     private suspend fun <T> get(path: String, raw: Boolean, read: suspend (InputStream, Long) -> T): T {
         var url = URL(path)
         repeat(6) {
             currentCoroutineContext().ensureActive()
-            if (url.protocol != "https" || url.host !in hosts || url.userInfo != null ||
-                (url.port != -1 && url.port != 443)) throw UpdateError("已阻止非 GitHub 下载地址。")
+            checkAllowed(url)
             val conn = open(url)
             try {
                 conn.connectTimeout = 15000
@@ -128,8 +161,8 @@ internal class ReleaseClient(
                     200 -> return conn.inputStream.use { read(it, conn.contentLengthLong) }
                     301, 302, 303, 307, 308 -> url = URL(url, conn.getHeaderField("Location")
                         ?: throw UpdateError("GitHub 重定向地址为空。"))
-                    403, 429 -> throw UpdateError("GitHub 拒绝访问或请求过于频繁，请稍后再试。")
-                    404 -> throw UpdateError("未找到公开正式版或发布文件，请检查发行页。")
+                    403, 429 -> throw UpdateError("GitHub 拒绝访问或请求过于频繁，请稍后再试。", rateLimited = true)
+                    404 -> throw UpdateError("未找到公开正式版或发布文件，请检查发行页。", notFound = true)
                     else -> throw UpdateError("GitHub 请求失败（HTTP $code），请稍后再试。")
                 }
             } finally { conn.disconnect() }
@@ -150,17 +183,68 @@ internal class ReleaseClient(
         output.toString("UTF-8")
     }
 
-    suspend fun check(current: String) = newestRelease(text("$API_ROOT/releases/latest", false, 2 * 1024 * 1024), current)
+    private suspend fun checkByRedirect(current: String): UpdateRelease? {
+        currentCoroutineContext().ensureActive()
+        val url = URL("$RELEASE_PAGE/latest")
+        checkAllowed(url)
+        val conn = open(url)
+        try {
+            conn.connectTimeout = 15000
+            conn.readTimeout = 30000
+            conn.instanceFollowRedirects = false
+            conn.useCaches = false
+            conn.setRequestProperty("User-Agent", "HealthLink-Android")
+            conn.setRequestProperty("Accept-Encoding", "identity")
+            return when (val code = conn.responseCode) {
+                301, 302, 303, 307, 308 -> {
+                    val location = conn.getHeaderField("Location")
+                        ?: throw UpdateError("GitHub 重定向地址为空。")
+                    newestReleaseFromRedirect(location, current)
+                }
+                403, 429 -> throw UpdateError("GitHub 拒绝访问或请求过于频繁，请稍后再试。", rateLimited = true)
+                404 -> throw UpdateError("未找到公开正式版或发布文件，请检查发行页。", notFound = true)
+                else -> throw UpdateError("未找到正式发行版。")
+            }
+        } finally { conn.disconnect() }
+    }
+
+    suspend fun check(current: String): UpdateRelease? {
+        val body = try {
+            text("$API_ROOT/releases/latest", false, 2 * 1024 * 1024)
+        } catch (e: UpdateError) {
+            if (!e.rateLimited) throw e
+            return checkByRedirect(current)
+        }
+        return newestRelease(body, current)
+    }
 
     suspend fun download(release: UpdateRelease, output: OutputStream, progress: (Long, Long) -> Unit): String {
         if (release.commit != null && !COMMIT.matches(release.commit) || !TAG.matches("v${release.version}"))
             throw UpdateError("发行信息格式无效。")
-        fun path(name: String) = if (release.commit == null)
-            "$RELEASE_PAGE/download/v${release.version}/$name"
-        else "https://raw.githubusercontent.com/$UPDATE_REPO/${release.commit}/artifacts/$name"
-        val expected = releaseHash(text(path("SHA256SUMS.txt"), true, 8192), release.filename)
-        return get(path(release.filename), true) { input, length ->
-            streamApk(input, output, expected, length, progress)
+        val bases = when {
+            release.commit != null -> listOf("https://raw.githubusercontent.com/$UPDATE_REPO/${release.commit}/artifacts")
+            release.fromTag -> listOf(
+                "$RELEASE_PAGE/download/v${release.version}",
+                "https://raw.githubusercontent.com/$UPDATE_REPO/v${release.version}/artifacts"
+            )
+            else -> listOf("$RELEASE_PAGE/download/v${release.version}")
         }
+        var lastNotFound: UpdateError? = null
+        for (base in bases) {
+            val sums = try {
+                text("$base/SHA256SUMS.txt", true, 8192)
+            } catch (e: UpdateError) {
+                if (e.notFound && release.fromTag) {
+                    lastNotFound = e
+                    continue
+                }
+                throw e
+            }
+            val expected = releaseHash(sums, release.filename)
+            return get("$base/${release.filename}", true) { input, length ->
+                streamApk(input, output, expected, length, progress)
+            }
+        }
+        throw lastNotFound ?: UpdateError("未找到公开正式版或发布文件，请检查发行页。", notFound = true)
     }
 }

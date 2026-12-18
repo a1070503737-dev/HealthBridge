@@ -142,9 +142,9 @@ internal fun GlassDock(
 ) {
     val dark = isSystemInDarkTheme()
     val colors = MaterialTheme.colorScheme
-    val icons = listOf(R.drawable.home, R.drawable.adjust, R.drawable.history, R.drawable.settings)
-    val labels = listOf("看板", "同步", "记录", "设置")
-    val names = listOf("健康看板", "同步管理", "同步记录", "设置")
+    val icons = listOf(R.drawable.home, R.drawable.stats, R.drawable.ic_sync, R.drawable.settings)
+    val labels = listOf("看板", "统计", "同步", "设置")
+    val names = listOf("健康看板", "统计看板", "同步与记录", "设置")
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val position by animateFloatAsState(tab.toFloat(), spring(.82f, 420f), label = "当前页面")
     val height = if (LocalDensity.current.fontScale > 1.3f) 80.dp else 68.dp

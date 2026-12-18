@@ -16,7 +16,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -32,10 +31,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -43,8 +47,6 @@ private val fullTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss", Lo
 private val shortTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.CHINA).withZone(SHANGHAI)
 internal fun time(ms: Long?) = ms?.let { fullTimeFormatter.format(Instant.ofEpochMilli(it)) } ?: "暂无"
 internal fun shortTime(ms: Long?) = ms?.let { shortTimeFormatter.format(Instant.ofEpochMilli(it)) } ?: "暂无"
-private fun period(mins: Int) = if (mins < 60) "$mins 分钟" else "${mins / 60} 小时"
-private fun Long?.steps() = this?.let { "%,d".format(Locale.CHINA, it) } ?: "—"
 
 @Composable
 internal fun BridgeTheme(
@@ -147,6 +149,8 @@ class MainActivity : ComponentActivity() {
             val s by model.state.collectAsStateWithLifecycle()
             val rows by model.statuses.collectAsStateWithLifecycle()
             val events by model.events.collectAsStateWithLifecycle()
+            val targets by model.targets.collectAsStateWithLifecycle()
+            val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
             val hc = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
                 model.detect()
             }
@@ -155,13 +159,29 @@ class MainActivity : ComponentActivity() {
             }
             var confirm by rememberSaveable { mutableIntStateOf(0) }
             var tab by rememberSaveable { mutableIntStateOf(0) }
+            var today by remember { mutableStateOf(LocalDate.now(SHANGHAI)) }
+            var dayEpoch by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
+            var statsMode by rememberSaveable { mutableStateOf(PeriodMode.DAY) }
+            var syncSection by rememberSaveable { mutableStateOf(SyncSection.CONFIG) }
+            var editingGoals by rememberSaveable { mutableStateOf(false) }
             val prefs = remember { getSharedPreferences("theme", MODE_PRIVATE) }
             var dynamic by remember { mutableStateOf(prefs.getBoolean("dynamic", false)) }
             val openCoach = { startActivity(Intent(this, AdvisorActivity::class.java)) }
             val ready = !s.busy
             val active = ready && s.selected.isNotEmpty()
-            val probe = remember(rows) { rows.find { it.metric == "HEART_PROBE" } }
-            val statusByMetric = remember(rows) { rows.associateBy { it.metric } }
+
+            LaunchedEffect(lifecycle) {
+                while (lifecycle == Lifecycle.State.RESUMED) {
+                    val now = LocalDate.now(SHANGHAI)
+                    if (today != now) {
+                        if (dayEpoch == today.toEpochDay()) dayEpoch = now.toEpochDay()
+                        today = now
+                        model.checkDate()
+                    }
+                    delay(30_000)
+                }
+            }
+
             BridgeTheme(
                 dynamic = dynamic,
                 tab = tab,
@@ -174,26 +194,45 @@ class MainActivity : ComponentActivity() {
                             if (confirm == 1) confirm = 2 else { confirm = 0; model.clear() }
                         }) { Text(if (confirm == 1) "继续" else "永久清除") } },
                         dismissButton = { TextButton({ confirm = 0 }) { Text("取消") } })
+                    if (editingGoals) GoalSettingsSheet(
+                        targets = targets,
+                        onSave = model::updateTargets,
+                        onDismiss = { editingGoals = false }
+                    )
                 }
             ) {
                 item(key = "header") {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Image(painterResource(R.drawable.bridge), null, Modifier.size(42.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(listOf("健康看板", "同步管理", "同步记录", "设置")[tab], fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                            Text(listOf("本机数据   ·   上海时间", "三星健康   →   Health Connect",
-                                "最近结果与本机诊断", "外观、隐私与数据管理")[tab], style = MaterialTheme.typography.bodySmall,
+                            Text(listOf("健康看板", "统计看板", "同步与记录", "设置")[tab], fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            Text(listOf("今日概览   ·   上海时间", "活动目标   ·   日 / 周 / 月评分",
+                                "三星健康   →   Health Connect", "更新、外观、AI 与隐私")[tab],
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (tab == 0) FilledTonalButton(onClick = openCoach, enabled = ready,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
-                            Icon(painterResource(R.drawable.ic_sparkle), null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("AI 分析")
+                        if (tab == 0) {
+                            FilledTonalIconButton(onClick = { model.sync(false) }, enabled = active) {
+                                Icon(painterResource(R.drawable.ic_sync), "立即同步", Modifier.size(20.dp))
+                            }
+                            FilledTonalButton(onClick = openCoach, enabled = ready,
+                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp)) {
+                                Icon(painterResource(R.drawable.ic_sparkle), null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("AI 分析")
+                            }
+                        }
+                        if (tab == 1) {
+                            FilledTonalButton(onClick = { editingGoals = true }, enabled = ready,
+                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp)) {
+                                Icon(painterResource(R.drawable.adjust), null, Modifier.size(17.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("目标")
+                            }
                         }
                     }
                 }
-                if (s.busy || s.detail.isNotEmpty() || tab == 1 || tab == 2 ||
+                if (s.busy || s.detail.isNotEmpty() || tab == 2 ||
                     (tab == 3 && (s.title.contains("清理") || s.title.contains("日志")))) {
                     item(key = "banner") {
                         Surface(Modifier.glassPanel(), color = Color.Transparent, shape = RoundedCornerShape(24.dp)) {
@@ -217,135 +256,78 @@ class MainActivity : ComponentActivity() {
                         val latest by model.briefing.collectAsStateWithLifecycle()
                         BriefCard(latest, openCoach, model::clearBrief, ready)
                     }
-                    item(key = "dashboard") { Dashboard(model, s, rows) { tab = 1 } }
+                    item(key = "dashboard") {
+                        Dashboard(
+                            model = model,
+                            state = s,
+                            rows = rows,
+                            today = today,
+                            dayEpoch = dayEpoch,
+                            onDayChange = { dayEpoch = it },
+                            onOpenStats = {
+                                statsMode = PeriodMode.DAY
+                                tab = 1
+                            },
+                            onOpenSync = { tab = 2 }
+                        )
+                    }
                 }
                 if (tab == 1) {
-                    item(key = "auth") {
-                        Panel("权限与数据源") {
-                            Text("先在下方选择指标，再授权两端。首次同步请保持前台，避免同时开启三星原生步数同步。",
-                                style = MaterialTheme.typography.bodyMedium)
-                            Field("三星健康", s.version)
-                            Field("三星 SDK", s.sdk)
-                            Field("Health Connect", s.hc)
-                            Field("后台读取", if (s.background) "已授权" else "未授权或不可用")
-                            Action("请求三星健康授权", active) {
-                                lifecycleScope.launch { model.samsungPermission(this@MainActivity) }
+                    item(key = "stats") {
+                        StatsScreen(
+                            model = model,
+                            state = s,
+                            rows = rows,
+                            today = today,
+                            dayEpoch = dayEpoch,
+                            onDayChange = { dayEpoch = it },
+                            mode = statsMode,
+                            onModeChange = { statsMode = it },
+                            onEditGoals = { editingGoals = true },
+                            onOpenDashboardDay = { chosen ->
+                                dayEpoch = chosen.toEpochDay()
+                                tab = 0
+                            },
+                            onOpenSync = {
+                                syncSection = SyncSection.CONFIG
+                                tab = 2
                             }
-                            Action("请求 Health Connect 授权", active) {
-                                model.requestConnect { hc.launch(it) }
-                            }
-                            TextButton(model::detect, enabled = ready) { Text("重新检测运行环境") }
-                        }
-                    }
-                    item(key = "schedule") {
-                        Panel("定时同步") {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("自动同步", Modifier.weight(1f))
-                                Switch(s.auto, { model.schedule(it, s.minutes) }, enabled = ready)
-                            }
-                            var menu by remember { mutableStateOf(false) }
-                            Box {
-                                Action("同步周期   ${period(s.minutes)}   ▾", ready) { menu = true }
-                                DropdownMenu(menu, { menu = false }) {
-                                    Options.intervals.forEach { mins ->
-                                        DropdownMenuItem(text = { Text(period(mins)) }, onClick = {
-                                            model.schedule(s.auto, mins)
-                                            menu = false
-                                        })
-                                    }
-                                }
-                            }
-                            if (s.auto && !s.background) Text("请重新请求 Health Connect 授权，允许后台读取。系统不支持时请手动同步。", color = MaterialTheme.colorScheme.error)
-                            Text("系统可能延迟执行。若受 One UI 限制，请在应用信息的电池设置中允许后台活动。")
-                            Action("重新核对并补写最近 30 天", active) { model.sync(true) }
-                        }
-                    }
-                    item(key = "metrics") {
-                        Panel("选择同步指标") {
-                            Text("开关控制同步和看板显示。关闭不会删除已写入的记录。")
-                            Metric.entries.forEach { type ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    MetricIcon(type)
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(type.label, fontWeight = FontWeight.SemiBold)
-                                        Text("三星 ${if (type in s.shRead) "已授权" else "待授权"}  ·  健康连接 ${if (type in s.hcAccess) "已授权" else "待授权"}",
-                                            style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    Switch(type in s.selected, { model.enable(type, it) }, enabled = ready)
-                                }
-                            }
-                        }
+                        )
                     }
                 }
                 if (tab == 2) {
-                    item(key = "steps_check") {
-                        Panel("今日步数核验") {
-                            Field("三星健康", s.source.steps())
-                            Field("HealthLink 回读", s.checked.steps())
-                            Action("读取今日三星步数", ready, model::read)
-                            Action("验证今日步数", ready, model::verify)
-                        }
-                    }
-                    item(key = "heart_diag") {
-                        Panel("心率诊断") {
-                            Text("单独读取最近 24 小时，检查三星原始返回，无需健康连接权限。")
-                            Action("仅读三星心率", ready, model::heart)
-                            if (probe != null) {
-                                Text(time(probe.attempted), style = MaterialTheme.typography.labelSmall)
-                                SelectionContainer { Text(probe.diagnostic, style = MaterialTheme.typography.bodySmall) }
-                            }
-                        }
-                    }
-                    items(Metric.entries, key = { "status_${it.name}" }) { type ->
-                        val row = statusByMetric[type.name]
-                        Panel(type.label + if (type in s.selected) "" else "  ·  暂停") {
-                            if (row == null) Text("尚未同步")
-                            else {
-                                Field("最近执行", time(row.attempted))
-                                Field("最近核对", time(row.cursor.takeIf { it > 0 }))
-                                Field("本次写入 / 跳过", "${row.written} / ${row.skipped} 条")
-                                val ok = row.result == "OK" || row.result == "EMPTY"
-                                Text((if (ok) checkFor(row.result).text else row.result) + " · " + row.detail,
-                                    color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-                                if (row.diagnostic.isNotEmpty()) SelectionContainer {
-                                    Text(row.diagnostic, style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                    }
-                    item(key = "events_header") {
-                        Text("最近操作", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(top = 6.dp, start = 4.dp))
-                    }
-                    if (events.isEmpty()) {
-                        item(key = "events_empty") {
-                            Panel("操作记录") { Text("暂无记录") }
-                        }
-                    } else {
-                        items(events, key = { "event_${it.id}" }) { event ->
-                            Surface(color = Color.Transparent, shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier.fillMaxWidth().glassPanel()) {
-                                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("${time(event.at)}  ${event.action}  ${event.code}", style = MaterialTheme.typography.bodySmall)
-                                    if (event.diagnostic.isNotEmpty()) SelectionContainer {
-                                        Text(event.diagnostic, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                            }
-                        }
+                    item(key = "sync_hub") {
+                        SyncHub(
+                            state = s,
+                            rows = rows,
+                            events = events,
+                            section = syncSection,
+                            onSectionChange = { syncSection = it },
+                            onRequestSamsung = { lifecycleScope.launch { model.samsungPermission(this@MainActivity) } },
+                            onRequestConnect = { model.requestConnect { hc.launch(it) } },
+                            onDetect = model::detect,
+                            onSchedule = model::schedule,
+                            onSync = model::sync,
+                            onEnableMetric = model::enable,
+                            onReadSteps = model::read,
+                            onVerifySteps = model::verify,
+                            onProbeHeart = model::heart,
+                            onExportLog = { export.launch("HealthLink.txt") }
+                        )
                     }
                 }
                 if (tab == 3) {
                     item(key = "updates") { UpdatePanel(updater) }
                     item(key = "appearance") {
-                        Panel("外观") {
+                        Panel("偏好与外观") {
                             Field("深色模式", "跟随系统")
                             if (Build.VERSION.SDK_INT >= 31) Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("使用系统动态颜色", Modifier.weight(1f))
                                 Switch(dynamic, { dynamic = it; prefs.edit { putBoolean("dynamic", it) } })
                             }
+                            HorizontalDivider()
+                            Field("活动目标达标线", "${targets.passScore} 分 · 已启 ${targets.enabledKinds().size}/4 项")
+                            Action("调整活动目标与达标线", ready) { editingGoals = true }
                         }
                     }
                     item(key = "coach") {
@@ -354,20 +336,21 @@ class MainActivity : ComponentActivity() {
                             Action("配置接口与分析", ready, openCoach)
                         }
                     }
-                    item(key = "privacy") {
-                        Panel("本地数据与隐私") {
+                    item(key = "privacy_data") {
+                        Panel("隐私与数据管理") {
                             Field("应用内截图", "已允许")
-                            Text("截图和录屏可能包含健康数据。分享前请遮盖个人信息。", style = MaterialTheme.typography.bodyMedium)
+                            Text("截图和录屏可能包含健康数据，分享前请遮盖个人信息。", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             HorizontalDivider()
                             Text("诊断日志", fontWeight = FontWeight.Medium)
-                            Text("导出只包含版本、状态与错误代码，原始心率错误留在本机。请选择本地目录。", style = MaterialTheme.typography.bodyMedium)
+                            Text("导出只包含版本、状态与脱敏错误代码，原始心率错误留在本机。", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Action("导出脱敏诊断日志", ready) { export.launch("HealthLink.txt") }
-                        }
-                    }
-                    item(key = "cleanup") {
-                        Panel("数据清理") {
-                            Text("清理会暂停自动同步、关闭定时分析并清除 AI 简报，删除已选指标下 HealthLink 写入的全部日期记录。其他应用的数据保留。",
-                                style = MaterialTheme.typography.bodyMedium)
+                            HorizontalDivider()
+                            Text("数据清理", fontWeight = FontWeight.Medium)
+                            Text("清理会暂停自动同步、关闭定时分析并清除 AI 简报，删除已选指标下 HealthLink 写入的全部日期记录，其他应用的数据保留。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             OutlinedButton({ confirm = 1 }, enabled = active, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                                 Text("清除 HealthLink 写入的数据", color = MaterialTheme.colorScheme.error)
                             }

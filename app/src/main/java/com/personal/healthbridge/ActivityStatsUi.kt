@@ -82,7 +82,7 @@ internal fun PeriodModeSwitcher(mode: PeriodMode, onSelect: (PeriodMode) -> Unit
             ) {
                 Text(
                     text = when (item) {
-                        PeriodMode.DAY -> "日看板"
+                        PeriodMode.DAY -> "日统计"
                         PeriodMode.WEEK -> "周统计"
                         PeriodMode.MONTH -> "月统计"
                     },
@@ -93,6 +93,195 @@ internal fun PeriodModeSwitcher(mode: PeriodMode, onSelect: (PeriodMode) -> Unit
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun CompactScoreStrip(
+    date: LocalDate,
+    today: LocalDate,
+    score: DailyScore?,
+    streak: StreakSummary,
+    targets: ActivityTargets,
+    loading: Boolean,
+    onOpenStats: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val fonts = MaterialTheme.typography
+    val grade = score?.grade ?: ScoreGrade.NONE
+    val gradeColor = grade.tint()
+    val enabled = targets.enabledKinds()
+    val track = colors.onSurface.copy(alpha = .09f)
+    val targetFraction = ((score?.score ?: 0) / 100f).coerceIn(0f, 1f)
+    val sweep by animateFloatAsState(
+        targetValue = targetFraction * 360f,
+        animationSpec = tween(durationMillis = 420),
+        label = "紧凑评分进度"
+    )
+
+    Surface(
+        onClick = onOpenStats,
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth().glassPanel()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize().padding(3.dp)) {
+                    val stroke = Stroke(4.5.dp.toPx(), cap = StrokeCap.Round)
+                    drawCircle(track, style = stroke)
+                    if (score?.score != null && sweep > 0f) {
+                        drawArc(
+                            color = gradeColor,
+                            startAngle = -90f,
+                            sweepAngle = sweep.coerceAtLeast(4f),
+                            useCenter = false,
+                            style = stroke
+                        )
+                    }
+                }
+                Text(
+                    text = score?.score?.toString() ?: "—",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (score?.score != null) gradeColor else colors.onSurfaceVariant
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (date == today) "今日活动评分" else "${date.format(monthDayFmt)}活动评分",
+                        style = fonts.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (score?.score != null) {
+                        Text(
+                            text = grade.label,
+                            modifier = Modifier
+                                .background(gradeColor.copy(alpha = .14f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                            style = fonts.labelSmall,
+                            color = gradeColor,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                val summary = when {
+                    enabled.isEmpty() -> "未启用活动目标 · 点此配置"
+                    loading && score == null -> "正在计算活动评分…"
+                    else -> {
+                        val closed = "已达标 ${score?.closedCount ?: 0}/${score?.activeCount ?: enabled.size} 项"
+                        val tail = if (streak.current > 0) "连续达标 ${streak.current} 天" else "达标线 ${targets.passScore} 分"
+                        "$closed  ·  $tail"
+                    }
+                }
+                Text(
+                    text = summary,
+                    style = fonts.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "统计",
+                    style = fonts.labelMedium,
+                    color = colors.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Icon(painterResource(R.drawable.ic_right), "查看统计看板", Modifier.size(16.dp), tint = colors.primary)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DailyScoreBreakdownCard(
+    date: LocalDate,
+    today: LocalDate,
+    score: DailyScore?,
+    targets: ActivityTargets,
+    onOpenDashboard: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val fonts = MaterialTheme.typography
+    val items = score?.items.orEmpty()
+    Panel("评分拆解") {
+        if (items.isEmpty()) {
+            Text(
+                "尚未启用活动评分目标，点击右上角「目标」开启步数、消耗、运动或睡眠评分。",
+                style = fonts.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+        } else {
+            items.forEachIndexed { index, item ->
+                if (index > 0) HorizontalDivider(color = colors.onSurface.copy(alpha = .07f))
+                val accent = item.kind.metric.accent()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MetricIcon(item.kind.metric)
+                    Column(Modifier.weight(1f)) {
+                        Text(item.kind.label, style = fonts.titleSmall, fontWeight = FontWeight.SemiBold)
+                        val detail = if (item.permissionMissing) "缺少 Health Connect 读取权限"
+                        else "${formatGoalValue(item.kind, item.actual)} / 目标 ${
+                            if (item.kind == ActivityGoalKind.SLEEP) formatMinutesHM(item.target.toDouble(), compact = true)
+                            else "${fmtNumber(item.target, "#,##0")} ${item.kind.unit}"
+                        }"
+                        Text(
+                            detail,
+                            style = fonts.bodySmall,
+                            color = if (item.permissionMissing) colors.error else colors.onSurfaceVariant
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        val pts = if (item.permissionMissing) "—" else "${item.earnedPoints.roundToInt()}/${item.maxPoints.roundToInt()} 分"
+                        Text(
+                            pts,
+                            style = fonts.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (item.achieved) accent else colors.onSurface
+                        )
+                        val statusText = when {
+                            item.permissionMissing -> "待授权"
+                            item.achieved -> "已达标"
+                            else -> "${(item.ratio * 100).roundToInt()}%"
+                        }
+                        Text(
+                            statusText,
+                            style = fonts.labelSmall,
+                            color = if (item.achieved) accent else colors.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = colors.onSurface.copy(alpha = .07f))
+            Text(
+                "满分 100 分，按已启用项目权重加权计算；总分达到 ${targets.passScore} 分即计入连续达标。",
+                style = fonts.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+        }
+        Action(
+            label = if (date == today) "在看板查看今日全部健康指标" else "在看板查看 ${date.format(monthDayFmt)} 全部健康指标",
+            enabled = true,
+            onClick = onOpenDashboard
+        )
     }
 }
 
@@ -651,7 +840,7 @@ internal fun PeriodDashboard(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("统计读取失败", fontWeight = FontWeight.Bold, color = colors.error)
                     Text(err, style = fonts.bodySmall)
-                    Action("前往同步管理检查授权", !busy, onManagePermissions)
+                    Action("前往同步与记录检查授权", !busy, onManagePermissions)
                 }
             }
         }

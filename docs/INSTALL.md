@@ -27,7 +27,17 @@ adb install -r HealthBridge-0.3.2-debug.apk
 
 ## 覆盖升级
 
-这份 0.3.2 Debug APK 在新构建环境生成，使用新的 Debug 签名证书，与 0.3.1 交付的 Debug 签名不同。若此前已装 0.3.1，直接覆盖可能提示签名冲突，可先核对证书或在确认备份/同步完成后重新安装（或自行用原 Debug 密钥重签编译）。
+`0.3.2` Debug APK 已使用原 Debug 签名证书签名（证书 SHA-256：`52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`），与 `0.3.1` 及之前版本签名一致，可直接覆盖安装。
+
+后续在新环境自行构建 Debug APK 时，为避免默认随机 `debug.keystore` 导致签名冲突，可在项目根目录创建未入库的 `signing.properties`（已被 `.gitignore` 忽略）：
+
+```properties
+storeFile=/path/to/HealthBridge-debug.keystore
+passwordFile=/path/to/HealthBridge-recovery-password.txt
+# 或直接写 storePassword=...（keyAlias 默认 androiddebugkey，keyPassword 默认同 storePassword）
+```
+
+也可通过环境变量 `HB_STORE_FILE`、`HB_PASSWORD_FILE`（或 `HB_STORE_PASSWORD`）、`HB_KEY_ALIAS`、`HB_KEY_PASSWORD` 注入。切勿将密钥库、密码文件或 `signing.properties` 提交到仓库。
 
 ## 授权和验证
 

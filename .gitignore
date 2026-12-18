@@ -7,6 +7,10 @@ local.properties
 app/libs/*.aar
 *.jks
 *.keystore
+signing.properties
+HealthBridge-recovery-password.txt
+HealthBridge-signing-backup.zip
+HealthBridge-signing-cert.*
 dist/
 *.apk
 *.aab

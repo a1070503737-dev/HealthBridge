@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -8,6 +10,19 @@ plugins {
 val samsungSdk = file("libs/samsung-health-data-api-1.1.0.aar")
 require(samsungSdk.isFile) { "请将官方 samsung-health-data-api-1.1.0.aar 放入 app/libs/" }
 
+val signingProps = Properties().apply {
+    val file = rootProject.file("signing.properties")
+    if (file.isFile) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+fun signingOption(envKey: String, propKey: String): String? =
+    System.getenv(envKey)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: signingProps.getProperty(propKey)?.trim()?.takeIf { it.isNotEmpty() }
+
+val externalDebugStorePath = signingOption("HB_STORE_FILE", "storeFile")
+
 android {
     namespace = "com.personal.healthbridge"
     compileSdk = 36
@@ -17,6 +32,29 @@ android {
         targetSdk = 36
         versionCode = 5
         versionName = "0.3.2"
+    }
+    signingConfigs {
+        if (externalDebugStorePath != null) {
+            val resolvedStore = rootProject.file(externalDebugStorePath)
+            require(resolvedStore.isFile) { "未找到签名密钥库文件: ${resolvedStore.path}" }
+            val resolvedPassword = signingOption("HB_STORE_PASSWORD", "storePassword")
+                ?: signingOption("HB_PASSWORD_FILE", "passwordFile")?.let { path ->
+                    val pwFile = rootProject.file(path)
+                    require(pwFile.isFile) { "未找到签名密码文件: ${pwFile.path}" }
+                    pwFile.readText().trim()
+                }
+            require(!resolvedPassword.isNullOrEmpty()) {
+                "已指定签名密钥库 ${resolvedStore.path}，但未提供 storePassword / passwordFile（或对应环境变量）"
+            }
+            val resolvedAlias = signingOption("HB_KEY_ALIAS", "keyAlias") ?: "androiddebugkey"
+            val resolvedKeyPassword = signingOption("HB_KEY_PASSWORD", "keyPassword") ?: resolvedPassword
+            getByName("debug") {
+                storeFile = resolvedStore
+                storePassword = resolvedPassword
+                keyAlias = resolvedAlias
+                keyPassword = resolvedKeyPassword
+            }
+        }
     }
     buildTypes {
         release {

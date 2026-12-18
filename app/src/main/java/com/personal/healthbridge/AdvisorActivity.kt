@@ -56,14 +56,9 @@ class AdvisorActivity : ComponentActivity() {
                                 CoachPage.SCHEDULE -> SchedulePane(vm)
                                 CoachPage.PREVIEW -> PreviewPane(vm)
                                 CoachPage.ANSWER -> {
-                                    Panel("分析建议") {
-                                        Text("${vm.goal.label}  ·  ${if (vm.period == AdviceRange.YESTERDAY) "根据昨天记录给出今日建议" else vm.period.scope}",
-                                            color = MaterialTheme.colorScheme.primary)
-                                        Text("由模型生成，仅供生活方式参考，不能代替医疗评估。仅最近一份回复加密保留在看板。", style = MaterialTheme.typography.bodySmall)
-                                        Feedback(vm)
-                                        HorizontalDivider()
-                                        SelectionContainer { Text(vm.answer, lineHeight = 26.sp) }
-                                    }
+                                    Feedback(vm)
+                                    vm.resultBrief?.let { AdviceReader(it) }
+                                    Text("只有最新一份回复会加密保留在看板。", style = MaterialTheme.typography.bodySmall)
                                     Action("返回分析选项", true, back)
                                 }
                             }

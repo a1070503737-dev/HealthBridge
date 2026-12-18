@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,7 +19,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.PermissionController
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,17 +68,13 @@ internal fun BriefCard(state: BriefState, open: () -> Unit, erase: () -> Unit, r
         }
     }
     if (expanded && brief != null) ModalBottomSheet(onDismissRequest = { expanded = false },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("AI 健康简报", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("${brief.goal.label}  ·  ${if (brief.automatic) "定时" else "手动"}  ·  ${time(brief.created)}")
-            Text("数据范围  ${brief.range}", style = MaterialTheme.typography.bodySmall)
-            if (brief.period == AdviceRange.YESTERDAY)
-                Text("建议适用日期  ${brief.day}", color = colors.primary, fontWeight = FontWeight.Medium)
-            Text("由模型生成，仅供参考，不能替代医疗评估。", style = MaterialTheme.typography.bodySmall)
-            HorizontalDivider()
-            SelectionContainer { Text(brief.answer, lineHeight = 26.sp) }
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.background, dragHandle = null) {
+        Column(Modifier.fillMaxWidth().bridgeBackground().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp, bottom = 3.dp)
+                .size(36.dp, 4.dp).background(colors.onSurfaceVariant.copy(.48f), RoundedCornerShape(4.dp)))
+            AdviceReader(brief)
             Action("分析与定时设置", ready) { expanded = false; open() }
             TextButton({ deleting = true }, enabled = ready) { Text("清除这份简报", color = colors.error) }
         }

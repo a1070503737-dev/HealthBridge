@@ -29,7 +29,7 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
         private set
     var preview by mutableStateOf<AdvicePreview?>(null)
         private set
-    var answer by mutableStateOf("")
+    var resultBrief by mutableStateOf<Brief?>(null)
         private set
     var status by mutableStateOf("")
         private set
@@ -131,7 +131,7 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
         error = ""
         status = ""
         preview = null
-        answer = ""
+        resultBrief = null
     }
 
     fun save(address: String, model: String, secret: String) = run("正在安全保存") {
@@ -156,7 +156,7 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
         target = null
         note = ""
         preview = null
-        answer = ""
+        resultBrief = null
         page = CoachPage.SETUP
         status = "本机接口配置已删除。"
     }
@@ -211,7 +211,7 @@ internal class AdvisorModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { settings.saveBrief(report, recipient) }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = "建议已返回，但未能保存到看板。" }
-            answer = result
+            resultBrief = report
             page = CoachPage.ANSWER
             preview = null
         }

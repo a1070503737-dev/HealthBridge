@@ -1,61 +1,30 @@
-# HealthLink 0.8.0 验证报告
+# HealthLink 0.8.1 测试报告
 
-本次在 0.7.0 基础上加入手表端与手机接收。具体安装步骤见[手表说明](WATCH.md)。ADB 未发现已授权设备，**没有进行国行 Watch 7 与 S26 Ultra 真机联调**。
+本版只包含手机应用。原生三星健康读数和 Health Connect 写入仍需两端分别授权。当前 ADB 未连接授权真机，未在国行 S26 Ultra 上执行安装、读取或写入。
 
-| 检查 | 实际结果 |
+| 项目 | 实际结果 |
 | --- | --- |
-| 构建 | Gradle 8.14.3，JDK 21，Android SDK 36。手机 minSdk 29，手表 minSdk 33。Debug 与 Release 均已完成 |
-| 核心依赖 | Samsung Health Data SDK 1.1.0、AndroidX Health Connect 1.1.0、Health Services Client 1.1.0、WorkManager 2.11.2 |
-| JVM | 91 项全部通过。原有 83 项和新增 8 项。没有跳过 |
-| 直连协议 | 双向内存流实际运行配对、600 点批次、认证错误和写入失败不确认的分支。未模拟蓝牙成功 |
-| 去重 | 重发保留 ID 与版本、三星迟到替换同秒手表点、跨上海零点分桶、非法读数和跨窗口拒绝 |
-| 额外隔离测试 | Robolectric 4.16.1，API 36。3 项通过。手表页面渲染、SQLite 关库重开后按值确认与过期清理、Health Services 样本时间换算及无接触过滤。测试样本只用于测试环境 |
-| SQLite | `python3 tools/check_migration.py` 通过，Room v1 到 v2 的原始映射及操作事件保留 |
-| Android Lint | app 0 errors, 15 warnings / wear 0 errors, 13 warnings |
-| 手机 Release | 4,240,270 字节，SHA-256 `9d6e74fa8b58b45eac7c8c2e99ff641bbb18b4586845277828e81cb6cb0edff4` |
-| Wear Release | 27,287,374 字节，SHA-256 `87588848063ffea49cbba4aa4785aa240a77445c8d9c791920186ac540051141`。声明手表硬件要求，无 INTERNET 权限 |
-| 签名 | 包名 com.personal.healthbridge，versionCode 15。均关闭调试，证书与手机 0.7.0 的个人开发证书相同。apksigner、zipalign 和 ZIP 校验通过 |
+| 构建 | JDK 21、Gradle 8.14.3、API 36。Debug 与 Release 均通过 |
+| Android Lint | 0 errors, 12 warnings |
+| JVM | 86 项通过，0 失败，0 跳过。含历史心率保护、重复补写、已删除记录不恢复等 3 项新增测试 |
+| 升级检查 | 隔离的 Robolectric API 36 测试通过。先准备旧版配对配置、临时数据库、状态与同步设置，再打开新版 Room，确认旧通道密钥、缓存、状态清除，三星心率状态、保护时间及同步周期保留 |
+| SQLite | `python3 tools/check_migration.py` 通过，旧版步数映射与事件保留 |
+| 安装包 | com.personal.healthbridge，versionCode 16，关闭调试。已核对签名与手机 0.8.0 一致。已通过 APK 对齐、压缩包及 DEX 校验 |
+| 清单 | 不再声明蓝牙、通知及连接设备专用前台权限，已移除蓝牙接收服务。保留 Health Connect 心率读写权限 |
+| SHA-256 | `74b2d877f93647ee9326748122e8b32bee40ae9ccd5bff582c496454348e5887`，4,207,502 字节 |
 
-## 手表验收清单
+## 晚间补同步的真机核对
 
-1. 手机保持三星健康关闭，手表连接后点「测一次」。检查两端显示的采样时间、手机核验结果与 Health Connect 来源为 HealthLink 的心率记录。
-2. 手机停止接收，手表再测一次。恢复接收后重发，同一秒不应重复增加。再打开三星健康完成同步，反复执行两次普通同步，检查直连补充点仍在，重叠秒的三星样本不重复。以采样点对照，不要仅看小时记录数。
-3. 允许后台心率后，确认手表显示已注册。熄屏、重启、离线后恢复，核对时间戳、后台送达及耗电。拒绝后台权限时确认只能单次测量。手机撤回心率权限后，手表不应将传输失败显示成确认成功。
-4. 如需测试清理，请仅在可删除的测试数据上执行。验证解除绑定、清除指定指标不会删除其他应用的记录，清理前的待发点不会重新导入。
-
-以下是上一版本留存的验证记录。旧版哈希和测试数量只对应 0.7.0。
-
-## 0.7.0 验证归档
-
-## 已执行的检查
-
-| 检查 | 实际结果 |
-| --- | --- |
-| 构建 | Linux x86_64，Corretto 21，Gradle 8.14.3，AGP 8.13.2，Kotlin 2.3.10，KSP 2.3.16，Android SDK 36，minSdk 29 |
-| 依赖 | 官方 Samsung Health Data SDK 1.1.0，AndroidX Health Connect 1.1.0，Room 2.8.5，WorkManager 2.11.2 |
-| 最终命令 | `gradle --offline --console=plain testDebugUnitTest assembleDebug assembleRelease lintDebug`，BUILD SUCCESSFUL |
-| JVM | StepsTest 10 项、SyncTest 19 项、DashboardTest 8 项、AdviceTest 10 项、BriefTest 7 项、MorningTest 7 项、UpdateTest 11 项、ActivityGoalsTest 7 项和 QuickStartTest 4 项，合计 83 项，0 失败、0 错误、0 跳过 |
-| SQLite | 从 Room v1 JSON 建库，执行应用内迁移 SQL，再与 v2 表结构比对，旧映射和事件保留。未在 Android 设备打开数据库 |
-| Android Lint | 0 错误，7 条依赖更新提示和 2 条 Uri.parse 可改用 toUri 的样式建议 |
-| APK | com.personal.healthbridge，versionCode 14，Release，关闭调试，4,207,502 字节。默认名称与中文名称均为 HealthLink。签名与 0.6.0 相同，zipalign、DEX 和压缩包校验通过 |
-| 权限 | 12 项读写及历史、后台读取已声明，REQUEST_INSTALL_PACKAGES 用于用户确认安装。INTERNET 用于检查更新、下载、手动及已授权的定时分析，禁止明文 HTTP |
-| 设备 | 当前 ADB 未发现授权真机，未调用真实设备的三星服务及 Health Connect |
-
-APK SHA-256 为 `d06e3182e7b6fa3e1328a0ec7fddf7411baca73c9a0145716ae9dd75f25963a2`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。Release 构建使用原开发证书签名，以便个人设备覆盖升级。没有更换证书。
-
-## 本版范围与限制
-
-本版以 GitHub v0.6.0 的源码为基线，保留已有的定时分析、同步协议和更新渠道。QuickStartTest 覆盖两端授权的交集、首次同步的完成判断、看板排序与三组活动目标。旧版本的计划、服务地址与目标不会被自动改写。
-
-额外使用 Robolectric 4.16.1 和 Android API 36 的原生图形渲染，分别检查 412 dp 浅色启动页、活动卡片、320 dp 深色卡片和设置行。界面预览里的示例值只用于隔离渲染测试，未写入应用、三星健康或 Health Connect。机器上没有连接三星手机，以上检查不能取代 One UI 设备验收。
-
-真机验收时先在 0.6.0 的设置里检查更新并安装，核对活动目标、定时分析状态与首页统计。新安装时依次拒绝、部分授权和完成授权，确认首次同步只处理两端已授权项目。未同意后台读取时确认自动同步保持关闭。
+1. 保留手机里的旧数据，覆盖安装 0.8.1。检查原有同步设置仍在，手机的同步页已没有手表直连入口。旧手表应用需要单独卸载。
+2. 晚上打开手机三星健康并下拉刷新。确认白天的心率、步数、运动已到达手机后，在 HealthLink 点「立即同步」或等自动任务执行。
+3. 在看板核对不同小时的采样时间及步数。再次同步，未发生变化的记录应当跳过。若三星仍未提供个别指标，查看「同步 → 记录与诊断」中相应的状态与错误。
+4. 对比更新前后同一小时的心率。更新旧版混合来源记录时，在末次直连时间范围内，优先使用三星同秒采样并保留原记录里的空缺点。不会单独从临时库恢复已删记录。
 
 ## 既有更新能力
 
 0.4.3 增加设置页内的正式版本检查和更新。UpdateTest 覆盖版本号数字比较、过滤预发行和草稿、包名/签名/版本校验、摘要唯一性、损坏及超限文件、匿名附件下载、固定提交下载、重定向限制。网络用例使用本地测试响应。未在手机上调用系统安装器。
 
-真机验收时先覆盖安装 0.7.0，检查已有权限、同步状态与晨报计划。检查同版本时应显示已是最新正式版。使用低版本 APK 时应阻止安装。有下一个正式版后，核对新版提示、取消下载、断网重试、要求系统安装授权和返回后继续安装，升级后检查本地记录。
+真机验收时先覆盖安装 0.8.1，检查已有权限、同步状态与晨报计划。检查同版本时应显示已是最新正式版。使用低版本 APK 时应阻止安装。有下一个正式版后，核对新版提示、取消下载、断网重试、要求系统安装授权和返回后继续安装，升级后检查本地记录。
 
 发布约定为 GitHub 正式版标签 `vX.Y.Z`，递增 Android versionCode，使用相同证书。附件使用 `HealthLink-X.Y.Z.apk` 和 `SHA256SUMS.txt`，在 APK 所在目录运行 `sha256sum HealthLink-X.Y.Z.apk > SHA256SUMS.txt`。无附件时，发行目标需是包含这两个文件的完整提交 SHA，文件置于 `artifacts/`。应用不会使用说明中的任意下载链接。仓库须公开方可匿名获取更新。
 
@@ -84,7 +53,7 @@ DashboardTest 覆盖 12 项汇总与单位、空数据、状态分类、上海�
 3. 选有历史数据的日期，核对心率、睡眠、活动、运动中文名和身体测量。来回切换日期和刷新，确认 Health Connect 没有新增写入，空白日期无虚构零值。
 4. 验证取消读取权限、同步失败、后台同步进行中状态展示与跨零点后显示，确定状态和所选日数据没有混淆。
 
-## 0.7.0 逐项真机状态
+## 0.8.1 逐项真机状态
 
 | 数据 | 真机证据 | 验收标准 |
 | --- | --- | --- |

@@ -313,7 +313,7 @@ internal fun Dashboard(
         state.selected.associateWith { checkFor(statuses[it.name]?.result) }
     }
     val syncStamp = remember(state.selected, statuses) {
-        state.selected.map { statuses[it.name]?.attempted } + statuses["WATCH"]?.attempted
+        state.selected.map { statuses[it.name]?.attempted }
     }
     var showAll by rememberSaveable { mutableStateOf(false) }
     val failedCount = remember(checks) { checks.values.count { it == Check.FAILED } }
@@ -425,7 +425,7 @@ internal fun StatsScreen(
     val date = LocalDate.ofEpochDay(dayEpoch).coerceIn(minDate, today)
     val statuses = remember(rows) { rows.associateBy { it.metric } }
     val syncStamp = remember(state.selected, statuses) {
-        state.selected.map { statuses[it.name]?.attempted } + statuses["WATCH"]?.attempted
+        state.selected.map { statuses[it.name]?.attempted }
     }
 
     var dayLoading by remember(date, state.selected, targets) { mutableStateOf(true) }

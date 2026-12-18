@@ -94,7 +94,7 @@ abstract class BridgeDatabase : RoomDatabase() {
                             cursor INTEGER NOT NULL, written INTEGER NOT NULL, skipped INTEGER NOT NULL,
                             result TEXT NOT NULL, detail TEXT NOT NULL, diagnostic TEXT NOT NULL)""")
                     }
-                }).build().also { instance = it }
+                }).addCallback(Upgrade081(context.applicationContext)).build().also { instance = it }
         }
     }
 }

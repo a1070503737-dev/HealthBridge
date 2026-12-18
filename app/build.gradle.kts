@@ -27,14 +27,13 @@ val externalDebugStorePath = signingOption("HB_STORE_FILE", "storeFile")
 
 android {
     namespace = "com.personal.healthbridge"
-    sourceSets["main"].java.srcDir("../link/src/main/java")
     compileSdk = 36
     defaultConfig {
         applicationId = "com.personal.healthbridge"
         minSdk = 29
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.8.0"
+        versionCode = 16
+        versionName = "0.8.1"
     }
     signingConfigs {
         if (externalDebugStorePath != null) {

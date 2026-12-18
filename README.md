@@ -2,11 +2,15 @@
 
 # HealthLink
 
-国行三星健康 → HealthLink → Health Connect。个人开发项目 **0.8.0**，包名 `com.personal.healthbridge`。同步与看板在手机本地运行，不反向写入。AI 分析和版本更新是可选联网功能。
+国行三星健康 → HealthLink → Health Connect。个人开发项目 **0.8.1**，包名 `com.personal.healthbridge`。同步与看板在手机本地运行，不反向写入。AI 分析和版本更新是可选联网功能。
 
-[手表安装与直连](docs/WATCH.md) · [安装与权限](docs/INSTALL.md) · [构建、真机状态及去重验证](docs/TESTING.md)
+[安装与权限](docs/INSTALL.md) · [构建、真机状态及去重验证](docs/TESTING.md)
 
-**新增手表心率直连**。手机「同步 → 同步配置」开启接收，另在 Wear OS 4 以上手表安装 HealthLink-Wear-0.8.0.apk。使用系统 Health Services 采样，以已配对设备间的加密蓝牙发送。支持单次测量和可选的后台分批采样。手机按同一小时 ID 与三星记录合并。国行实机兼容性待验证。
+## 0.8.1 只需安装手机版
+
+已移除独立手表应用和蓝牙接收。心率、睡眠等指标仍由 Galaxy Watch 同步到手机三星健康，再由 HealthLink 读取并写入 Health Connect。原来安装过 0.8.0 手表版的用户，请在手表上单独卸载 HealthLink，保留三星健康与系统配对。
+
+晚间可以打开手机三星健康，在首页下拉刷新，确认当天数据已到齐。若已开启 HealthLink 自动同步并允许后台读取，可等下一轮任务。需要马上查看时请打开 HealthLink 点「立即同步」。每天首次同步并不局限于最后一条数据，每次常规同步都会重查今天及前两个上海自然日，按原始时间补写可读取的记录。未上传到手机、未授权或尚未生成的记录需等待下一轮。详见[晚间补同步](docs/INSTALL.md#晚间补同步)。
 
 ## 第一次使用
 

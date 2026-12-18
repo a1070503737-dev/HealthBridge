@@ -12,4 +12,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "HealthLink"
-include(":app", ":wear")
+include(":app")

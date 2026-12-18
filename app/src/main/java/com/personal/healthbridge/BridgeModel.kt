@@ -333,7 +333,6 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
 
     fun enable(type: Metric, value: Boolean) {
         options.enable(type, value)
-        if (!value && type == Metric.HEART) WatchReceiver.stop(app)
         mutable.update { it.copy(selected = options.selected(), title = "已选 ${options.selected().size} 项") }
     }
 

@@ -163,7 +163,6 @@ internal fun SyncHub(
                     }
                 }
             }
-            WatchCard(state, ready, onDetect)
             Fold(R.drawable.adjust, "同步指标", "已选择 ${state.selected.size} 项 · ${state.readyMetrics().size} 项已就绪") {
                 Text(
                     "开关控制同步与看板显示。关闭不会删除已写入的记录。",

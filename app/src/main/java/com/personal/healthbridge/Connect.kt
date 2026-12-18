@@ -150,58 +150,19 @@ class Connect(private val context: Context, private val ledger: Ledger) : SyncTa
         }
 
     override suspend fun transfer(type: Metric, window: Window, items: List<Candidate>, stats: Totals) = gate.withLock {
-        val complete = if (type == Metric.HEART && items.isNotEmpty() && context.getDatabasePath("pulses.db").exists()) {
-            val watch = PulseStore(context).use { it.read(window.start.toEpochMilli(), window.end.toEpochMilli()) }
-            withWatch(items, watch)
-        } else items
-        commit(type, window, complete, stats)
-    }
-
-    // Share the same write lock, ID, versioning and read-back checks as the Samsung path.
-    internal suspend fun acceptWatch(points: List<Pulse>, authorized: () -> Boolean): Int = gate.withLock {
-        val prefs = LinkPrefs(context).prefs
-        val now = System.currentTimeMillis()
-        ensure(authorized() && Metric.HEART in Options(context).selected(), "WATCH_OFF", "直连或心率同步已关闭")
-        ensure(points.all { it.ms <= now + 60_000 }, "WATCH_TIME", "手表时间超前，请检查两端的自动时间设置")
-        val access = granted()
-        ensure(access.containsAll(Metric.HEART.access) &&
-            HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in access, "HC_BACKGROUND", "需要心率读写与后台读取权限")
-        val fresh = points.filter { it.ms > prefs.getLong("cleared", 0) && it.ms >= now - PulseWire.WEEK - 60_000 }
-        val stats = Totals()
-        for ((hour, batch) in fresh.groupBy {
-            Instant.ofEpochMilli(it.ms).truncatedTo(java.time.temporal.ChronoUnit.HOURS)
-        }) {
-            ensure(authorized() && Metric.HEART in Options(context).selected(), "WATCH_OFF", "直连或心率同步已关闭")
-            val window = Window(hour, hour.plusSeconds(3600))
-            val id = stableId("HEART", hour.toString())
-            val current = readWindow(Metric.HEART, window)
-            val matching = current.filterIsInstance<HeartRateRecord>().filter {
-                it.metadata.clientRecordId == id && it.metadata.dataOrigin.packageName == context.packageName
-            }
-            ensure(matching.size <= 1, "HC_ID", "心率记录标识冲突")
-            commit(Metric.HEART, window, mergeWatchHour(hour, matching.singleOrNull(), batch), stats, current)
-            PulseStore(context).use { it.put(batch, now - 32L * 86_400_000) }
-        }
-        if (fresh.isNotEmpty()) {
-            val last = fresh.maxOf { it.ms }
-            prefs.edit().putLong("latest", maxOf(last, prefs.getLong("latest", 0))).apply()
-            ledger.report(SyncStatus("WATCH", now, 0, stats.written, stats.skipped, "OK", "直连已核验", ""))
-            ledger.log(Event(at = now, action = "手表直连", code = "OK"))
-        }
-        fresh.size
-    }
-
-    private suspend fun commit(type: Metric, window: Window, items: List<Candidate>, stats: Totals,
-                               initial: List<Record>? = null) {
-        if (items.isEmpty() && !type.scale) return
+        if (items.isEmpty() && !type.scale) return@withLock
         val queryWindow = expandWindow(window, items.map { it.record(0) })
-        val before = initial ?: readWindow(type, queryWindow)
+        val before = readWindow(type, queryWindow)
         val (mine, other) = before.partition { it.metadata.dataOrigin.packageName == context.packageName }
         val existing = mine.mapNotNull { r -> r.metadata.clientRecordId?.let { it to r } }.toMap()
         ensure(existing.size == mine.size, "HC_ID", "本应用的旧记录缺少唯一标识，已暂停写入。")
-        val (changes, expected, remove, skipped) = planRecords(type.name, items, existing, other, System.currentTimeMillis())
+        val incoming = if (type == Metric.HEART) {
+            val through = context.getSharedPreferences("upgrade-081", Context.MODE_PRIVATE).getLong("through", 0L)
+            protectHistory(items, existing, through)
+        } else items
+        val (changes, expected, remove, skipped) = planRecords(type.name, incoming, existing, other, System.currentTimeMillis())
         stats.skipped += skipped
-        if (changes.isEmpty() && remove.isEmpty()) return
+        if (changes.isEmpty() && remove.isEmpty()) return@withLock
         for (batch in changes.values.chunked(if (type == Metric.HEART) 8 else 100)) {
             client.insertRecords(batch)
             stats.written += batch.size
@@ -235,13 +196,9 @@ class Connect(private val context: Context, private val ledger: Ledger) : SyncTa
         ensure(HealthPermission.getWritePermission(type.target) in granted(), "HC_WRITE", "请先授予写入权限。")
         // Health Connect scopes time-range deletion to the calling application.
         client.deleteRecords(type.target, TimeRangeFilter.after(Instant.EPOCH))
-        if (type == Metric.HEART) {
-            WatchReceiver.stop(context)
-            LinkPrefs(context).prefs.edit().remove("latest").putLong("cleared", System.currentTimeMillis()).commit()
-            PulseStore(context).use { it.clear() }
-            ledger.forget("WATCH")
-        }
         if (type == Metric.STEPS) ledger.reset()
+        if (type == Metric.HEART) context.getSharedPreferences("upgrade-081", Context.MODE_PRIVATE)
+            .edit().remove("through").apply()
         ledger.forget(type.name)
     }
 }

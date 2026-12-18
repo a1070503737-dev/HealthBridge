@@ -138,4 +138,153 @@ class SyncTest {
         assertEquals(9L, p.changes.single().version)
         assertEquals(0, plan(src, p.expected, p.expected).changes.size)
     }
+
+    @Test fun clampStartDropsExpiredWindowsAndTrimsPartialWindow() {
+        val w1 = Window(t.minusSeconds(7200), t.minusSeconds(3600))
+        val w2 = Window(t.minusSeconds(3600), t)
+        val clamped = clampStart(listOf(w1, w2), t.minusSeconds(1800))
+        assertEquals(listOf(Window(t.minusSeconds(1800), t)), clamped)
+        assertTrue(clampStart(emptyList(), t).isEmpty())
+    }
+
+    @Test fun validatorsRejectNonFiniteAndOutOfDomainValues() {
+        assertTrue(validHeartRate(72f) && !validHeartRate(0f) && !validHeartRate(Float.NaN) && !validHeartRate(350f))
+        assertTrue(validPercent(98.5f) && !validPercent(0f) && !validPercent(101f) && !validPercent(Float.POSITIVE_INFINITY))
+        assertTrue(validWeightKg(65f) && !validWeightKg(0f) && !validWeightKg(-5f) && !validWeightKg(1500f))
+        assertTrue(validBmrKcal(1500f) && !validBmrKcal(0f) && !validBmrKcal(20_000f))
+        assertTrue(validBloodPressure(120f, 80f) && !validBloodPressure(15f, 80f) && !validBloodPressure(120f, 200f))
+        assertTrue(validGlucoseMmol(5.4f) && !validGlucoseMmol(0f) && !validGlucoseMmol(60f))
+    }
+
+    @Test fun sleepStageSanitizerClampsOverflowAndDropsDegenerateStages() {
+        val start = t
+        val end = t.plusSeconds(7200)
+        val raw = listOf(
+            SleepSessionRecord.Stage(start.minusSeconds(300), start.plusSeconds(1800), SleepSessionRecord.STAGE_TYPE_LIGHT),
+            SleepSessionRecord.Stage(end.plusSeconds(60), end.plusSeconds(600), SleepSessionRecord.STAGE_TYPE_DEEP),
+            SleepSessionRecord.Stage(start.plusSeconds(3600), end.plusSeconds(300), SleepSessionRecord.STAGE_TYPE_REM)
+        )
+        val (kept, dropped) = sanitizeSleepStages(start, end, raw)
+        assertEquals(1, dropped)
+        assertEquals(2, kept.size)
+        assertEquals(start, kept[0].startTime)
+        assertEquals(end, kept[1].endTime)
+    }
+
+    @Test fun seriesDeduplicationKeepsLatestUpdateAndCountsInvalidValues() {
+        val window = Window(t.minusSeconds(60), t.plusSeconds(600))
+        val totals = Totals()
+        val points = listOf(
+            Triple("uid1#$t", t, 95f),
+            Triple("uid1#$t", t, 97f),
+            Triple("uid1#${t.plusSeconds(10)}", t.plusSeconds(10), 0f),
+            Triple("uid1#${t.minusSeconds(120)}", t.minusSeconds(120), 98f)
+        )
+        val items = dedupSeriesCandidates("OXYGEN", points, window, ::validPercent, totals) { time, value, meta ->
+            OxygenSaturationRecord(time, time.offset, Percentage(value.toDouble()), meta)
+        }
+        assertEquals(1, items.size)
+        assertEquals(1, totals.invalid)
+        assertEquals(97.0, (items.single().record(1) as OxygenSaturationRecord).percentage.value, 0.001)
+    }
+
+    @Test fun coordinatorAdvancesCheckpointOnPartialInvalidAndHoldsOnAllInvalid(): Unit = kotlinx.coroutines.runBlocking {
+        val ledger = FakeLedger()
+        val target = FakeSyncTarget(granted = Metric.HEART.access)
+        val validSample = heartBuckets(mapOf(t.minusSeconds(10) to 75L))
+        val source = object : FakeSyncSource() {
+            override suspend fun read(type: Metric, sourceRange: Window, targetWindow: Window,
+                                      trace: HeartTrace?, totals: Totals, local: Boolean): List<Candidate> {
+                totals.invalid += 1
+                return if (t.minusSeconds(10) in targetWindow) validSample else emptyList()
+            }
+        }
+        val coordinator = SyncCoordinator(ledger, { source }, target) { t.toEpochMilli() }
+        val okStatus = coordinator.sync(listOf(Metric.HEART)).single()
+        assertEquals("OK", okStatus.result)
+        assertEquals(t.toEpochMilli(), okStatus.cursor)
+        assertTrue(okStatus.detail.contains("已跳过无效原始值"))
+
+        val badLedger = FakeLedger()
+        val allInvalid = object : FakeSyncSource() {
+            override suspend fun read(type: Metric, sourceRange: Window, targetWindow: Window,
+                                      trace: HeartTrace?, totals: Totals, local: Boolean): List<Candidate> {
+                totals.invalid += 2
+                return emptyList()
+            }
+        }
+        val badStatus = SyncCoordinator(badLedger, { allInvalid }, target) { t.toEpochMilli() }
+            .sync(listOf(Metric.HEART)).single()
+        assertEquals("INVALID_SOURCE", badStatus.result)
+        assertEquals(0L, badStatus.cursor)
+    }
+
+    @Test fun coordinatorDetectsFullDayStepSourceGapAndOrdersHeartBeforeExercise(): Unit = kotlinx.coroutines.runBlocking {
+        val ledger = FakeLedger()
+        val gapDay = t.atZone(SHANGHAI).toLocalDate()
+        val target = FakeSyncTarget(
+            granted = Metric.STEPS.access + Metric.HEART.access + Metric.EXERCISE.access,
+            existingStepDays = setOf(gapDay)
+        )
+        val order = mutableListOf<Metric>()
+        val source = object : FakeSyncSource() {
+            override suspend fun requireRead(type: Metric) { order += type }
+            override suspend fun steps(window: Window): Snapshot? = null
+            override suspend fun read(type: Metric, sourceRange: Window, targetWindow: Window,
+                                      trace: HeartTrace?, totals: Totals, local: Boolean): List<Candidate> {
+                return if (type == Metric.EXERCISE && t.minusSeconds(120) in targetWindow) {
+                    listOf(Candidate(stableId("EXERCISE", "run#0")) {
+                        ExerciseSessionRecord(t.minusSeconds(120), t.offset, t.minusSeconds(60), t.offset, it,
+                            ExerciseSessionRecord.EXERCISE_TYPE_RUNNING)
+                    })
+                } else emptyList()
+            }
+        }
+        val coordinator = SyncCoordinator(ledger, { source }, target) { t.toEpochMilli() }
+        val stepRes = coordinator.sync(listOf(Metric.STEPS)).single()
+        assertEquals("SOURCE_GAP", stepRes.result)
+
+        order.clear()
+        val combo = coordinator.sync(listOf(Metric.EXERCISE, Metric.HEART))
+        assertEquals(listOf(Metric.HEART, Metric.EXERCISE), order)
+        assertTrue(combo.last().detail.contains("匹配健康桥心率"))
+
+        coordinator.clear(listOf(Metric.STEPS))
+        assertTrue(ledger.logged.any { it.action == "清理所选数据" && it.code == "OK" })
+    }
+}
+
+private open class FakeSyncSource : SyncSource {
+    override suspend fun requireRead(type: Metric) = Unit
+    override suspend fun steps(window: Window): Snapshot? = null
+    override suspend fun activity(type: Metric, window: Window, totals: Totals): List<Candidate> = emptyList()
+    override suspend fun read(type: Metric, sourceRange: Window, targetWindow: Window,
+                              trace: HeartTrace?, totals: Totals, local: Boolean): List<Candidate> = emptyList()
+}
+
+private class FakeSyncTarget(
+    private val granted: Set<String>,
+    private val existingStepDays: Set<LocalDate> = emptySet()
+) : SyncTarget {
+    override suspend fun granted(): Set<String> = granted
+    override suspend fun hasSteps(day: Day): Boolean = day.date in existingStepDays
+    override suspend fun syncSteps(snapshot: Snapshot): Plan = Plan(emptyList(), emptyList(), 0)
+    override suspend fun transfer(type: Metric, window: Window, items: List<Candidate>, stats: Totals) = Unit
+    override suspend fun matchingHeartPoints(window: Window, items: List<Candidate>): Int = 3
+    override suspend fun clear(type: Metric) = Unit
+}
+
+private class FakeLedger : Ledger {
+    private val statusesMap = linkedMapOf<String, SyncStatus>()
+    val logged = mutableListOf<Event>()
+    override fun statuses() = kotlinx.coroutines.flow.flowOf(statusesMap.values.toList())
+    override suspend fun previous(metric: String): SyncStatus? = statusesMap[metric]
+    override suspend fun report(item: SyncStatus) { statusesMap[item.metric] = item }
+    override suspend fun forget(metric: String) { statusesMap.remove(metric) }
+    override suspend fun find(date: String, start: Long, end: Long): List<Mapping> = emptyList()
+    override suspend fun save(rows: List<Mapping>) = Unit
+    override suspend fun reset() = Unit
+    override suspend fun add(event: Event) { logged += event }
+    override suspend fun trim() = Unit
+    override fun events() = kotlinx.coroutines.flow.flowOf(logged.toList())
 }

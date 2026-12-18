@@ -111,12 +111,14 @@ internal fun Modifier.recordPage(backdrop: GlassBackdrop?): Modifier {
 }
 
 @Composable
-private fun Frost(backdrop: GlassBackdrop?, dark: Boolean, modifier: Modifier) {
+private fun Frost(backdrop: GlassBackdrop?, dark: Boolean, scrollSignal: () -> Int, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     if (backdrop != null) {
         var origin by remember { mutableStateOf(Offset.Zero) }
         Box(modifier.onGloballyPositioned { origin = it.positionInRoot() }
             .blur(12.dp).drawBehind {
+                // Read scroll state in draw phase so blur updates smoothly without recomposing.
+                scrollSignal()
                 if (drawContext.canvas.nativeCanvas.isHardwareAccelerated && backdrop.layer.size.width > 0) {
                     val offset = backdrop.origin - origin
                     translate(offset.x, offset.y) { drawLayer(backdrop.layer) }
@@ -131,7 +133,13 @@ private fun Frost(backdrop: GlassBackdrop?, dark: Boolean, modifier: Modifier) {
 }
 
 @Composable
-internal fun GlassDock(tab: Int, select: (Int) -> Unit, backdrop: GlassBackdrop?, modifier: Modifier) {
+internal fun GlassDock(
+    tab: Int,
+    select: (Int) -> Unit,
+    backdrop: GlassBackdrop?,
+    modifier: Modifier,
+    scrollSignal: () -> Int = { 0 }
+) {
     val dark = isSystemInDarkTheme()
     val colors = MaterialTheme.colorScheme
     val icons = listOf(R.drawable.home, R.drawable.adjust, R.drawable.history, R.drawable.settings)
@@ -143,7 +151,7 @@ internal fun GlassDock(tab: Int, select: (Int) -> Unit, backdrop: GlassBackdrop?
     Box(modifier.widthIn(max = 450.dp).fillMaxWidth().height(height)
         .shadow(10.dp, CircleShape, spotColor = colors.primary.copy(.28f), ambientColor = Color.Black.copy(.18f))
         .clip(CircleShape).border(1.dp, rim(dark, true), CircleShape)) {
-        Frost(backdrop, dark, Modifier.matchParentSize())
+        Frost(backdrop, dark, scrollSignal, Modifier.matchParentSize())
         val tint = colors.primary
         Box(Modifier.fillMaxHeight().fillMaxWidth(.25f)
             .graphicsLayer {

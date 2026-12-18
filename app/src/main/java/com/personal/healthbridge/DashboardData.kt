@@ -39,16 +39,20 @@ private fun interval(a: Instant, b: Instant) = stamp.format(a) + " – " +
     if (a.atZone(SHANGHAI).toLocalDate() == b.atZone(SHANGHAI).toLocalDate()) clock.format(b) else stamp.format(b)
 
 private fun duration(ms: Long): String {
-    val minutes = ms / 60000
+    val safe = ms.coerceAtLeast(0L)
+    val minutes = safe / 60000
     return when {
         minutes >= 60 -> "${minutes / 60} 小时 ${minutes % 60} 分"
         minutes > 0 -> "$minutes 分钟"
-        else -> "${ms / 1000} 秒"
+        else -> "${safe / 1000} 秒"
     }
 }
 
-private fun Number.fmt(pattern: String = "#,##0.##") =
-    DecimalFormat(pattern, DecimalFormatSymbols.getInstance(Locale.CHINA)).format(this)
+private val formatters = ThreadLocal.withInitial { mutableMapOf<String, DecimalFormat>() }
+private fun Number.fmt(pattern: String = "#,##0.##"): String =
+    formatters.get()!!.getOrPut(pattern) {
+        DecimalFormat(pattern, DecimalFormatSymbols.getInstance(Locale.CHINA))
+    }.format(this)
 
 private fun Map<Int, Double>.hourRows(unit: String) = toSortedMap(reverseOrder()).map { (h, n) ->
     "%02d:00 – %02d:00".format(Locale.CHINA, h, h + 1) to "${n.fmt(if (unit == "公里") "0.###" else "#,##0.##")} $unit"
@@ -82,9 +86,9 @@ private fun samples(points: List<Point>, unit: String, series: Boolean = false):
 private fun sleep(rows: List<SleepSessionRecord>): Reading {
     if (rows.isEmpty()) return Reading()
     val sessions = rows.sortedByDescending { it.endTime }
-    val spans = sessions.sumOf { Duration.between(it.startTime, it.endTime).toMillis() }
+    val spans = sessions.sumOf { Duration.between(it.startTime, it.endTime).toMillis().coerceAtLeast(0L) }
     val stages = sessions.flatMap { it.stages }.groupBy { it.stage }.mapValues { (_, list) ->
-        list.sumOf { Duration.between(it.startTime, it.endTime).toMillis() }
+        list.sumOf { Duration.between(it.startTime, it.endTime).toMillis().coerceAtLeast(0L) }
     }
     val lines = buildList {
         add("会话总时长" to duration(spans))
@@ -106,19 +110,62 @@ private fun sleep(rows: List<SleepSessionRecord>): Reading {
         "含清醒 · ${sessions.size} 段", lines)
 }
 
-private fun ExerciseSessionRecord.kind() = when (exerciseType) {
-    ExerciseSessionRecord.EXERCISE_TYPE_RUNNING -> "跑步"
-    ExerciseSessionRecord.EXERCISE_TYPE_WALKING -> "步行"
+internal fun ExerciseSessionRecord.kind() = when (exerciseType) {
+    ExerciseSessionRecord.EXERCISE_TYPE_BADMINTON -> "羽毛球"
+    ExerciseSessionRecord.EXERCISE_TYPE_BASEBALL -> "棒球"
+    ExerciseSessionRecord.EXERCISE_TYPE_BASKETBALL -> "篮球"
     ExerciseSessionRecord.EXERCISE_TYPE_BIKING -> "骑行"
+    ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY -> "动感单车"
+    ExerciseSessionRecord.EXERCISE_TYPE_BOXING -> "拳击"
+    ExerciseSessionRecord.EXERCISE_TYPE_CRICKET -> "板球"
+    ExerciseSessionRecord.EXERCISE_TYPE_DANCING -> "舞蹈"
+    ExerciseSessionRecord.EXERCISE_TYPE_ELLIPTICAL -> "椭圆机"
+    ExerciseSessionRecord.EXERCISE_TYPE_FOOTBALL_AMERICAN -> "美式橄榄球"
+    ExerciseSessionRecord.EXERCISE_TYPE_FRISBEE_DISC -> "飞盘"
+    ExerciseSessionRecord.EXERCISE_TYPE_GOLF -> "高尔夫"
+    ExerciseSessionRecord.EXERCISE_TYPE_HANDBALL -> "手球"
     ExerciseSessionRecord.EXERCISE_TYPE_HIKING -> "徒步"
-    ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL -> "游泳"
-    ExerciseSessionRecord.EXERCISE_TYPE_YOGA -> "瑜伽"
+    ExerciseSessionRecord.EXERCISE_TYPE_ICE_HOCKEY -> "冰球"
+    ExerciseSessionRecord.EXERCISE_TYPE_ICE_SKATING -> "滑冰"
+    ExerciseSessionRecord.EXERCISE_TYPE_MARTIAL_ARTS -> "武术"
+    ExerciseSessionRecord.EXERCISE_TYPE_PILATES -> "普拉提"
+    ExerciseSessionRecord.EXERCISE_TYPE_RACQUETBALL -> "美式壁球"
+    ExerciseSessionRecord.EXERCISE_TYPE_ROCK_CLIMBING -> "攀岩"
+    ExerciseSessionRecord.EXERCISE_TYPE_ROWING -> "赛艇"
+    ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE -> "划船机"
+    ExerciseSessionRecord.EXERCISE_TYPE_RUGBY -> "橄榄球"
+    ExerciseSessionRecord.EXERCISE_TYPE_RUNNING -> "跑步"
+    ExerciseSessionRecord.EXERCISE_TYPE_SAILING -> "帆船"
+    ExerciseSessionRecord.EXERCISE_TYPE_SCUBA_DIVING -> "水肺潜水"
+    ExerciseSessionRecord.EXERCISE_TYPE_SKATING -> "轮滑"
+    ExerciseSessionRecord.EXERCISE_TYPE_SKIING -> "滑雪"
+    ExerciseSessionRecord.EXERCISE_TYPE_SNOWBOARDING -> "单板滑雪"
+    ExerciseSessionRecord.EXERCISE_TYPE_SNOWSHOEING -> "雪鞋行走"
+    ExerciseSessionRecord.EXERCISE_TYPE_SOCCER -> "足球"
+    ExerciseSessionRecord.EXERCISE_TYPE_SOFTBALL -> "垒球"
+    ExerciseSessionRecord.EXERCISE_TYPE_SQUASH -> "壁球"
+    ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING -> "爬楼梯"
+    ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING_MACHINE -> "登山机"
     ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING -> "力量训练"
-    else -> title ?: "运动类型 $exerciseType"
+    ExerciseSessionRecord.EXERCISE_TYPE_STRETCHING -> "拉伸"
+    ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_OPEN_WATER -> "公开水域游泳"
+    ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL -> "游泳"
+    ExerciseSessionRecord.EXERCISE_TYPE_TABLE_TENNIS -> "乒乓球"
+    ExerciseSessionRecord.EXERCISE_TYPE_TENNIS -> "网球"
+    ExerciseSessionRecord.EXERCISE_TYPE_VOLLEYBALL -> "排球"
+    ExerciseSessionRecord.EXERCISE_TYPE_WALKING -> "步行"
+    ExerciseSessionRecord.EXERCISE_TYPE_YOGA -> "瑜伽"
+    ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT -> title?.takeIf { it.isNotBlank() } ?: "其他运动"
+    else -> title?.takeIf { it.isNotBlank() } ?: "运动类型 $exerciseType"
 }
 
 // Derive a read-only view. Never feed dashboard totals back into the transfer pipeline.
-fun summarize(type: Metric, day: Window, records: List<Record>): Reading {
+fun summarize(
+    type: Metric,
+    day: Window,
+    records: List<Record>,
+    originLabel: (String) -> String = { it }
+): Reading {
     val rows = records.filter { r ->
         when (r) {
             is SleepSessionRecord -> r.endTime in day
@@ -140,7 +187,7 @@ fun summarize(type: Metric, day: Window, records: List<Record>): Reading {
     fun scaleOrigin(r: Record) = when (val id = r.metadata.dataOrigin.packageName) {
         BuildConfig.APPLICATION_ID -> "健康桥"
         "" -> "来源未知"
-        else -> id
+        else -> originLabel(id)
     }
     return when (type) {
         Metric.HEART -> samples(rows.filterIsInstance<HeartRateRecord>().flatMap { it.samples }
@@ -182,16 +229,21 @@ fun summarize(type: Metric, day: Window, records: List<Record>): Reading {
         }, "%", true)
         Metric.EXERCISE -> {
             val sessions = rows.filterIsInstance<ExerciseSessionRecord>().sortedByDescending { it.startTime }
-            val ms = sessions.sumOf { Duration.between(it.startTime, it.endTime).toMillis() }
+            val ms = sessions.sumOf { Duration.between(it.startTime, it.endTime).toMillis().coerceAtLeast(0L) }
             Reading(sessions.size.toString(), "次", duration(ms), sessions.map { it.kind() to interval(it.startTime, it.endTime) })
         }
-        Metric.WEIGHT, Metric.FAT -> samples(rows.distinctBy { it.scaleKey() }.map {
-            when (it) {
-                is WeightRecord -> Point(it.time, it.weight.inKilograms, it.weight.inKilograms.fmt(), scaleOrigin(it))
-                is BodyFatRecord -> Point(it.time, it.percentage.value, it.percentage.value.fmt(), scaleOrigin(it))
-                else -> error("记录类型不符")
-            }
-        }, if (type == Metric.WEIGHT) "kg" else "%")
+        Metric.WEIGHT, Metric.FAT -> samples(
+            rows.sortedBy { if (it.metadata.dataOrigin.packageName == BuildConfig.APPLICATION_ID) 1 else 0 }
+                .distinctBy { it.scaleKey() }
+                .map {
+                    when (it) {
+                        is WeightRecord -> Point(it.time, it.weight.inKilograms, it.weight.inKilograms.fmt(), scaleOrigin(it))
+                        is BodyFatRecord -> Point(it.time, it.percentage.value, it.percentage.value.fmt(), scaleOrigin(it))
+                        else -> error("记录类型不符")
+                    }
+                },
+            if (type == Metric.WEIGHT) "kg" else "%"
+        )
         Metric.PRESSURE -> samples(rows.filterIsInstance<BloodPressureRecord>().map {
             val high = it.systolic.inMillimetersOfMercury
             val low = it.diastolic.inMillimetersOfMercury

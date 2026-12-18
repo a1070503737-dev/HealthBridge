@@ -81,16 +81,3 @@ fun verify(expected: List<Entry>, actual: List<Entry>): Long {
         "READBACK_MISMATCH", "健康桥记录的数量、时间、版本或步数不一致。可能已有部分写入，请重新同步并核验。")
     return actual.sumOf { it.slot.count }
 }
-
-// Interval primitive for later sleep sessions. Never split at a fixed 24-hour offset.
-fun splitByDay(start: Instant, end: Instant, zone: ZoneId): List<Pair<Instant, Instant>> {
-    require(start < end)
-    return buildList {
-        var cursor = start
-        while (cursor < end) {
-            val next = minOf(end, cursor.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant())
-            add(cursor to next)
-            cursor = next
-        }
-    }
-}

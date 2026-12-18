@@ -11,7 +11,7 @@
 
 ```sh
 adb devices -l
-adb install -r HealthBridge-0.3.1-debug.apk
+adb install -r HealthBridge-0.3.2-debug.apk
 ```
 
 如果提示签名冲突，请先核对已装版本与签名。卸载会丢失本地映射，不要为了覆盖安装盲目清除数据。
@@ -27,7 +27,7 @@ adb install -r HealthBridge-0.3.1-debug.apk
 
 ## 覆盖升级
 
-这份 0.3.1 Debug APK 与本项目上次交付的 0.3.0 Debug APK 使用同一签名。直接覆盖安装，先保留原来的三星健康和 Health Connect 数据。无需先删步数或卸载。若手机装的是自行编译的版本，先核对证书。
+这份 0.3.2 Debug APK 在新构建环境生成，使用新的 Debug 签名证书，与 0.3.1 交付的 Debug 签名不同。若此前已装 0.3.1，直接覆盖可能提示签名冲突，可先核对证书或在确认备份/同步完成后重新安装（或自行用原 Debug 密钥重签编译）。
 
 ## 授权和验证
 

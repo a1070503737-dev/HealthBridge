@@ -5,10 +5,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,6 +35,7 @@ import java.util.Locale
 
 private val colors @Composable get() = MaterialTheme.colorScheme
 private val fonts @Composable get() = MaterialTheme.typography
+private val dayPickerFormat = DateTimeFormatter.ofPattern("M月d日  EEEE", Locale.CHINA)
 
 private val Metric.icon get() = when (this) {
     Metric.HEART -> R.drawable.ic_heart
@@ -102,8 +103,9 @@ private fun Overview(checks: List<Check>, filter: Check?, last: Long?, enabled: 
                     val stroke = Stroke(6.dp.toPx(), cap = StrokeCap.Round)
                     drawCircle(base, style = stroke)
                     val step = 360f / ring.size.coerceAtLeast(1)
+                    val sweep = (step - 12f).coerceAtLeast(1f)
                     ring.forEachIndexed { i, color ->
-                        drawArc(color, -90f + i * step + 6f, step - 12f, false, style = stroke)
+                        drawArc(color, -90f + i * step + 6f, sweep, false, style = stroke)
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -113,7 +115,7 @@ private fun Overview(checks: List<Check>, filter: Check?, last: Long?, enabled: 
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (last == null) "尚未同步" else "最近同步  ${time(last).take(11)}",
+                Text(if (last == null) "尚未同步" else "最近同步  ${shortTime(last)}",
                     style = fonts.bodySmall, color = colors.onSurfaceVariant)
                 Button(sync, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled,
                     contentPadding = PaddingValues(8.dp)) {
@@ -197,16 +199,15 @@ private fun DateControl(date: LocalDate, today: LocalDate, change: (LocalDate) -
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             var menu by remember { mutableStateOf(false) }
-            val label = DateTimeFormatter.ofPattern("M月d日  EEEE", Locale.CHINA)
             TextButton({ menu = true }) {
-                Text((if (date == today) "今天  " else "") + date.format(label) + "  ▾",
+                Text((if (date == today) "今天  " else "") + date.format(dayPickerFormat) + "  ▾",
                     style = fonts.titleMedium, fontWeight = FontWeight.Bold)
             }
             DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 360.dp)) {
                 for (ago in 0L..30L) {
                     val option = today.minusDays(ago)
                     DropdownMenuItem(text = {
-                        Text((if (ago == 0L) "今天  " else "") + option.format(label),
+                        Text((if (ago == 0L) "今天  " else "") + option.format(dayPickerFormat),
                             color = if (option == date) colors.primary else colors.onSurface,
                             fontWeight = if (option == date) FontWeight.Bold else FontWeight.Normal)
                     }, onClick = { change(option); menu = false })
@@ -223,41 +224,58 @@ private fun DateControl(date: LocalDate, today: LocalDate, change: (LocalDate) -
 @Composable
 private fun MetricDetails(metric: Metric, date: LocalDate, reading: Reading, status: SyncStatus?, close: () -> Unit) {
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)
-            .padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricIcon(metric)
-                Text(metric.label, Modifier.weight(1f), style = fonts.titleLarge, fontWeight = FontWeight.Bold)
-                TextButton(close) { Text("完成") }
-            }
-            Text("$date  ·  上海时间", style = fonts.bodyMedium, color = colors.onSurfaceVariant)
-            Value(reading)
-            Text(reading.caption)
-            reading.error?.let { Text(it, color = colors.error) }
-            if (reading.hourly.isNotEmpty()) {
-                HourBars(reading.hourly, metric.accent(), 68)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    listOf("00", "06", "12", "18", "24").forEach { Text(it, style = fonts.labelSmall) }
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricIcon(metric)
+                    Text(metric.label, Modifier.weight(1f), style = fonts.titleLarge, fontWeight = FontWeight.Bold)
+                    TextButton(close) { Text("完成") }
                 }
-                Text(if (metric == Metric.HEART || metric == Metric.OXYGEN) "每小时采样均值" else "每小时累计",
-                    style = fonts.labelSmall)
             }
-            HorizontalDivider()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("最近同步", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                CheckLabel(checkFor(status?.result))
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("$date  ·  上海时间", style = fonts.bodyMedium, color = colors.onSurfaceVariant)
+                    Value(reading)
+                    Text(reading.caption)
+                    reading.error?.let { Text(it, color = colors.error) }
+                }
             }
-            if (status != null) {
-                Field("执行时间", time(status.attempted))
-                Field("写入 / 跳过", "${status.written} / ${status.skipped} 条")
-                if (checkFor(status.result) == Check.FAILED) Text(status.result, color = colors.error)
-                Text(status.detail, style = fonts.bodyMedium)
+            if (reading.hourly.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HourBars(reading.hourly, metric.accent(), 68)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            listOf("00", "06", "12", "18", "24").forEach { Text(it, style = fonts.labelSmall) }
+                        }
+                        Text(if (metric == Metric.HEART || metric == Metric.OXYGEN) "每小时采样均值" else "每小时累计",
+                            style = fonts.labelSmall)
+                    }
+                }
             }
-            HorizontalDivider()
-            Text(if (metric.scale) "Health Connect · 包含其他应用，同时间同值已合并" else "Health Connect · 仅健康桥写入",
-                style = fonts.bodySmall, color = colors.onSurfaceVariant)
-            if (metric == Metric.SLEEP) Text("睡眠按结束日期归类，总时长包含会话中的清醒时间。", style = fonts.bodySmall)
-            reading.details.forEach { (k, v) -> Field(k, v) }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HorizontalDivider()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("最近同步", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                        CheckLabel(checkFor(status?.result))
+                    }
+                    if (status != null) {
+                        Field("执行时间", time(status.attempted))
+                        Field("写入 / 跳过", "${status.written} / ${status.skipped} 条")
+                        if (checkFor(status.result) == Check.FAILED) Text(status.result, color = colors.error)
+                        Text(status.detail, style = fonts.bodyMedium)
+                    }
+                    HorizontalDivider()
+                    Text(if (metric.scale) "Health Connect · 包含其他应用，同时间同值已合并" else "Health Connect · 仅健康桥写入",
+                        style = fonts.bodySmall, color = colors.onSurfaceVariant)
+                    if (metric == Metric.SLEEP) Text("睡眠按结束日期归类，总时长包含会话中的清醒时间。", style = fonts.bodySmall)
+                }
+            }
+            items(reading.details) { (k, v) -> Field(k, v) }
         }
     }
 }
@@ -271,13 +289,20 @@ fun Dashboard(model: BridgeModel, state: State, rows: List<SyncStatus>, manage: 
     var filter by rememberSaveable(state.selected) { mutableStateOf<Check?>(null) }
     var expanded by rememberSaveable { mutableStateOf<Metric?>(null) }
     val date = LocalDate.ofEpochDay(day).coerceIn(today.minusDays(30), today)
-    val statuses = rows.associateBy { it.metric }
-    val checks = state.selected.associateWith { checkFor(statuses[it.name]?.result) }
+    val statuses = remember(rows) { rows.associateBy { it.metric } }
+    val checks = remember(state.selected, statuses) {
+        state.selected.associateWith { checkFor(statuses[it.name]?.result) }
+    }
+    // Only reload when selected metrics finish a sync, ignoring HEART_PROBE and unselected metrics.
+    val syncStamp = remember(state.selected, statuses) {
+        state.selected.map { statuses[it.name]?.attempted }
+    }
     LaunchedEffect(checks) {
         if (filter == Check.PENDING && Check.PENDING !in checks.values) filter = null
     }
     val visible = state.selected.filter { filter == null || checks[it] == filter }
     var board by remember(date, state.selected) { mutableStateOf(Board(date)) }
+    var loadedDate by remember { mutableStateOf(date) }
     LaunchedEffect(lifecycle) {
         while (lifecycle == Lifecycle.State.RESUMED) {
             val now = LocalDate.now(SHANGHAI)
@@ -289,55 +314,58 @@ fun Dashboard(model: BridgeModel, state: State, rows: List<SyncStatus>, manage: 
             delay(30_000)
         }
     }
-    LaunchedEffect(date, state.selected, lifecycle, state.busy, rows, refresh) {
-        if (lifecycle != Lifecycle.State.RESUMED) {
-            board = Board(date)
-        } else if (!state.busy) {
+    LaunchedEffect(date, state.selected, lifecycle, state.busy, syncStamp, refresh) {
+        if (lifecycle == Lifecycle.State.RESUMED && !state.busy) {
             board = board.copy(loading = true)
-            delay(350)
+            if (date != loadedDate) delay(250)
             board = model.readBoard(date, state.selected)
+            loadedDate = date
         }
     }
-    Overview(checks.values.toList(), filter, state.selected.mapNotNull { statuses[it.name]?.attempted }.maxOrNull(),
-        !state.busy && state.selected.isNotEmpty(), { filter = it }) { model.sync(false) }
-    if (state.selected.isEmpty() || checks.values.all { it == Check.PENDING } || board.readings.values.any { it.error != null }) {
-        Action("选择指标与授权", !state.busy, manage)
-    }
-    if (state.selected.isEmpty()) return
-    Column {
-        DateControl(date, today) { day = it.toEpochDay() }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("${filter?.text ?: "全部指标"}  ·  ${visible.size} 项", style = fonts.titleMedium, fontWeight = FontWeight.Bold)
-                Text("最近同步状态 · 所选日期数值", style = fonts.bodySmall, color = colors.onSurfaceVariant)
-            }
-            if (filter != null) TextButton({ filter = null }) { Text("全部") }
-            IconButton({ refresh++ }, enabled = !state.busy && !board.loading) {
-                Icon(painterResource(R.drawable.ic_sync), "刷新看板", tint = colors.primary)
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Overview(checks.values.toList(), filter, state.selected.mapNotNull { statuses[it.name]?.attempted }.maxOrNull(),
+            !state.busy && state.selected.isNotEmpty(), { filter = it }) { model.sync(false) }
+        if (state.selected.isEmpty() || checks.values.all { it == Check.PENDING } || board.readings.values.any { it.error != null }) {
+            Action("选择指标与授权", !state.busy, manage)
         }
-        if (board.loading && !state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    }
-    fun reading(m: Metric) = board.readings[m] ?: Reading(caption = if (state.busy) "等待操作完成" else "正在读取")
-    if (visible.isEmpty()) Text("没有符合该状态的指标。", color = colors.onSurfaceVariant)
-    BoxWithConstraints(Modifier.fillMaxWidth().animateContentSize()) {
-        val columns = if (maxWidth < 316.dp || LocalDensity.current.fontScale > 1.18f) 1 else 2
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            visible.chunked(columns).forEach { line ->
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    line.forEach { metric ->
-                        MetricCard(metric, checks.getValue(metric), reading(metric), Modifier.weight(1f).fillMaxHeight()) {
-                            expanded = metric
+        if (state.selected.isNotEmpty()) {
+            Column {
+                DateControl(date, today) { day = it.toEpochDay() }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${filter?.text ?: "全部指标"}  ·  ${visible.size} 项", style = fonts.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("最近同步状态 · 所选日期数值", style = fonts.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    if (filter != null) TextButton({ filter = null }) { Text("全部") }
+                    IconButton({ refresh++ }, enabled = !state.busy && !board.loading) {
+                        Icon(painterResource(R.drawable.ic_sync), "刷新看板", tint = colors.primary)
+                    }
+                }
+                if (board.loading && !state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            fun reading(m: Metric) = board.readings[m] ?: Reading(caption = if (state.busy) "等待操作完成" else "正在读取")
+            if (visible.isEmpty()) Text("没有符合该状态的指标。", color = colors.onSurfaceVariant)
+            BoxWithConstraints(Modifier.fillMaxWidth().animateContentSize()) {
+                val columns = if (maxWidth < 316.dp || LocalDensity.current.fontScale > 1.18f) 1 else 2
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    visible.chunked(columns).forEach { line ->
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            line.forEach { metric ->
+                                MetricCard(metric, checks.getValue(metric), reading(metric), Modifier.weight(1f).fillMaxHeight()) {
+                                    expanded = metric
+                                }
+                            }
+                            if (line.size < columns) Spacer(Modifier.weight(1f))
                         }
                     }
-                    if (line.size < columns) Spacer(Modifier.weight(1f))
                 }
             }
+            Text("数据来自本机 Health Connect。体重和体脂包含其他应用写入的记录，其他指标仅显示健康桥写入的记录。",
+                style = fonts.bodySmall, color = colors.onSurfaceVariant)
         }
     }
-    Text("数据来自本机 Health Connect。体重和体脂包含其他应用写入的记录，其他指标仅显示健康桥写入的记录。",
-        style = fonts.bodySmall, color = colors.onSurfaceVariant)
     expanded?.takeIf { it in state.selected }?.let { metric ->
-        MetricDetails(metric, date, reading(metric), statuses[metric.name]) { expanded = null }
+        val fallback = Reading(caption = if (state.busy) "等待操作完成" else "正在读取")
+        MetricDetails(metric, date, board.readings[metric] ?: fallback, statuses[metric.name]) { expanded = null }
     }
 }

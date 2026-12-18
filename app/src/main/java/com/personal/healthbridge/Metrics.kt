@@ -54,6 +54,12 @@ fun windows(now: Instant, cursor: Long, repair: Boolean, days: Long): List<Windo
     }
 }
 
+fun clampStart(ranges: List<Window>, lower: Instant): List<Window> =
+    ranges.mapNotNull { r ->
+        val start = maxOf(r.start, lower)
+        if (start < r.end) Window(start, r.end) else null
+    }
+
 fun stableId(type: String, source: String): String {
     val bytes = MessageDigest.getInstance("SHA-256").digest(source.toByteArray())
     return "hb.v2.$type." + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)

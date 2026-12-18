@@ -57,9 +57,6 @@ interface Ledger {
     @Query("SELECT * FROM Mapping WHERE day = :date OR (startMs < :end AND endMs > :start)")
     suspend fun find(date: String, start: Long, end: Long): List<Mapping>
 
-    @Query("SELECT MAX(verifiedAt) FROM Mapping")
-    fun lastVerified(): Flow<Long?>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun save(rows: List<Mapping>)
 
@@ -71,6 +68,12 @@ interface Ledger {
 
     @Query("DELETE FROM Event WHERE id NOT IN (SELECT id FROM Event ORDER BY id DESC LIMIT 50)")
     suspend fun trim()
+
+    @Transaction
+    suspend fun log(event: Event) {
+        add(event)
+        trim()
+    }
 
     @Query("SELECT * FROM Event ORDER BY id DESC LIMIT 50")
     fun events(): Flow<List<Event>>

@@ -14,7 +14,27 @@ fun Record.scaleKey(): ScaleKey? = when (this) {
     else -> null
 }
 
-private fun Double.fixed() = (this * 1_000_000).roundToLong()
+private fun Double.fixed(): Long {
+    require(isFinite()) { "Non-finite metric value: $this" }
+    return (this * 1_000_000).roundToLong()
+}
+
+internal fun Record.bounds(): Pair<Instant, Instant> = when (this) {
+    is HeartRateRecord -> startTime to endTime
+    is SleepSessionRecord -> startTime to endTime
+    is ExerciseSessionRecord -> startTime to endTime
+    is ActiveCaloriesBurnedRecord -> startTime to endTime
+    is DistanceRecord -> startTime to endTime
+    is StepsRecord -> startTime to endTime
+    is WeightRecord -> time to time.plusMillis(1)
+    is BodyFatRecord -> time to time.plusMillis(1)
+    is OxygenSaturationRecord -> time to time.plusMillis(1)
+    is BasalMetabolicRateRecord -> time to time.plusMillis(1)
+    is BloodGlucoseRecord -> time to time.plusMillis(1)
+    is BloodPressureRecord -> time to time.plusMillis(1)
+    else -> error("Unsupported record type")
+}
+
 private fun Record.content(): List<Any?> = when (this) {
     is HeartRateRecord -> listOf(startTime, endTime, samples.sortedBy { it.time })
     is SleepSessionRecord -> listOf(startTime, endTime, stages.sortedBy { it.startTime })

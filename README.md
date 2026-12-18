@@ -1,6 +1,6 @@
 # Health Bridge · 健康桥
 
-国行三星健康 → 健康桥 → Health Connect。个人开发测试版 **0.3.1**，包名 `com.personal.healthbridge`。仅在手机本地处理，不含服务器、联网权限或反向写入。
+国行三星健康 → 健康桥 → Health Connect。个人开发测试版 **0.3.2**，包名 `com.personal.healthbridge`。仅在手机本地处理，不含服务器、联网权限或反向写入。
 
 [安装与权限](docs/INSTALL.md) · [构建、真机状态及去重验证](docs/TESTING.md)
 

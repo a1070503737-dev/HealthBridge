@@ -12,6 +12,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.time.Instant
 
+import java.util.concurrent.ConcurrentHashMap
+
 data class State(
     val busy: Boolean = false, val title: String = "正在检测", val detail: String = "",
     val version: String = "待检测", val sdk: String = "待检测", val hc: String = "待检测",
@@ -25,15 +27,31 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
     private val engine = SyncEngine(app)
     private val db = engine.ledger
     private val options = Options(app)
+    private val appLabels = ConcurrentHashMap<String, String>()
     private val mutable = MutableStateFlow(State(selected = options.selected(), auto = options.auto, minutes = options.minutes))
-    val state = mutable.asStateFlow()
+    val state: StateFlow<State> = combine(mutable, SyncEngine.running, SyncEngine.progress) { local, running, label ->
+        if (!local.busy && running) local.copy(busy = true, title = label.ifBlank { "后台同步中" })
+        else local
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, mutable.value)
     val statuses = db.statuses().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val events = db.events().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private var date = Day.today()
     init { detect() }
+
+    private fun resolveAppLabel(packageName: String): String = appLabels.getOrPut(packageName) {
+        try {
+            @Suppress("DEPRECATION")
+            val info = app.packageManager.getApplicationInfo(packageName, 0)
+            app.packageManager.getApplicationLabel(info).toString().ifBlank { packageName }
+        } catch (_: Exception) {
+            packageName
+        }
+    }
+
     // Called from a foreground-only Compose effect. Leaving this screen cancels the read.
     suspend fun readBoard(day: java.time.LocalDate, selected: List<Metric>): Board = withContext(Dispatchers.IO) {
         val range = day.dayRange()
+        val historyFloor = Instant.now().minusSeconds(30L * 86400)
         fun failure(e: Exception): Reading {
             val issue = e.problem()
             return Reading(caption = "读取失败", error = "${issue.code} · ${issue.help}")
@@ -44,21 +62,28 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
         catch (e: Exception) {
             return@withContext Board(day, selected.associateWith { failure(e) }, false)
         }
+        val hasHistory = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY in grants
         val data = selected.associateWith { type ->
             ensureActive()
             try {
-                if (HealthPermission.getReadPermission(type.target) !in grants)
+                if (HealthPermission.getReadPermission(type.target) !in grants) {
                     Reading(caption = "待授权", error = "请在同步管理中授予 Health Connect 读取权限。")
-                else {
-                    val query = if (type == Metric.SLEEP) Window(day.minusDays(1).dayRange().start, range.end) else range
-                    summarize(type, range, engine.connect.readWindow(type, query))
+                } else {
+                    val rawQuery = if (type == Metric.SLEEP) Window(day.minusDays(1).dayRange().start, range.end) else range
+                    if (type.scale && !hasHistory && rawQuery.end <= historyFloor) {
+                        Reading(caption = "需历史权限", error = "查看 30 天前的体重或体脂需授予 Health Connect 历史读取权限。")
+                    } else {
+                        val query = if (type.scale && !hasHistory && rawQuery.start < historyFloor) {
+                            Window(historyFloor, rawQuery.end)
+                        } else rawQuery
+                        summarize(type, range, engine.connect.readWindow(type, query), ::resolveAppLabel)
+                    }
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { failure(e) }
         }
         Board(day, data, false)
     }
-
 
     fun checkDate() {
         if (!date.current()) {
@@ -67,21 +92,23 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun action(name: String, block: suspend () -> String) {
+    private suspend fun runAction(name: String, block: suspend () -> String) {
         if (state.value.busy) return
         mutable.update { it.copy(busy = true, title = name, detail = "") }
-        viewModelScope.launch {
-            try {
-                val message = block()
-                mutable.update { it.copy(title = message) }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                val p = e.problem()
-                mutable.update { it.copy(title = "$name · ${p.code}", detail = p.help) }
-                db.add(Event(action = name, code = p.code))
-                db.trim()
-            } finally { mutable.update { it.copy(busy = false) } }
-        }
+        try {
+            val message = block()
+            mutable.update { it.copy(title = message) }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            val p = e.problem()
+            mutable.update { it.copy(title = "$name · ${p.code}", detail = p.help) }
+            db.log(Event(action = name, code = p.code))
+        } finally { mutable.update { it.copy(busy = false) } }
+    }
+
+    private fun action(name: String, block: suspend () -> String) {
+        if (state.value.busy) return
+        viewModelScope.launch { runAction(name, block) }
     }
 
     @Suppress("DEPRECATION")
@@ -131,7 +158,8 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
         mutable.update { it.copy(auto = enable, minutes = minutes) }
     }
 
-    fun samsungPermission(activity: Activity) = action("三星授权") {
+    // Invoked from Activity lifecycleScope so ViewModel never retains an Activity reference.
+    suspend fun samsungPermission(activity: Activity) = runAction("三星授权") {
         engine.samsung.authorize(activity, state.value.selected)
         inspect()
         "三星读取已授权 ${state.value.selected.count { it in state.value.shRead }} 项"
@@ -149,9 +177,8 @@ class BridgeModel(private val app: Application) : AndroidViewModel(app) {
         if (Metric.STEPS in state.value.selected) mutable.update { it.copy(source = null, checked = null) }
         val results = engine.sync(state.value.selected, repair,
             progress = { label -> mutable.update { it.copy(title = label) } },
-            today = { steps -> mutable.update { it.copy(source = steps) } })
-        if (results.any { it.metric == Metric.STEPS.name && it.result == "OK" } && state.value.source != null)
-            mutable.update { it.copy(checked = it.source) }
+            today = { steps -> mutable.update { it.copy(source = steps) } },
+            todayVerified = { steps -> mutable.update { it.copy(checked = steps) } })
         val ok = results.count { it.result == "OK" }
         val empty = results.count { it.result == "EMPTY" }
         "已核对 $ok 项 · 无数据 $empty · 异常 ${results.size - ok - empty}"

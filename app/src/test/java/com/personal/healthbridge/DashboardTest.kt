@@ -82,4 +82,30 @@ class DashboardTest {
         val glucose = BloodGlucoseRecord(t, z, meta, BloodGlucose.millimolesPerLiter(4.8))
         assertEquals("4.8", summarize(Metric.GLUCOSE, day, listOf(glucose)).value)
     }
+
+    @Test fun mappedExerciseTypesRenderChineseNames() {
+        val samples = mapOf(
+            ExerciseSessionRecord.EXERCISE_TYPE_BADMINTON to "羽毛球",
+            ExerciseSessionRecord.EXERCISE_TYPE_BASKETBALL to "篮球",
+            ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY to "动感单车",
+            ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_OPEN_WATER to "公开水域游泳",
+            ExerciseSessionRecord.EXERCISE_TYPE_TABLE_TENNIS to "乒乓球",
+            ExerciseSessionRecord.EXERCISE_TYPE_STRETCHING to "拉伸"
+        )
+        for ((code, expected) in samples) {
+            val session = ExerciseSessionRecord(t, z, later, z, meta, code)
+            assertEquals(expected, session.kind())
+        }
+        val other = ExerciseSessionRecord(t, z, later, z, meta, ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT, title = "JUMP_ROPE")
+        assertEquals("JUMP_ROPE", other.kind())
+        val unnamed = ExerciseSessionRecord(t, z, later, z, meta, ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT)
+        assertEquals("其他运动", unnamed.kind())
+    }
+
+    @Test fun scaleOriginLabelCallbackIsSupported() {
+        val weight = WeightRecord(t, z, Mass.kilograms(64.5), meta)
+        val summary = summarize(Metric.WEIGHT, day, listOf(weight)) { pkg -> if (pkg == "com.fitdays") "Fitdays" else pkg }
+        assertEquals("64.5", summary.value)
+        assertEquals(1, summary.details.count { it.first == "记录来源" })
+    }
 }

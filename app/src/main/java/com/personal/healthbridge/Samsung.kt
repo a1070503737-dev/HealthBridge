@@ -7,7 +7,6 @@ import com.samsung.android.sdk.health.data.data.HealthDataPoint
 import com.samsung.android.sdk.health.data.error.HealthDataException
 import com.samsung.android.sdk.health.data.permission.Permission
 import com.samsung.android.sdk.health.data.request.*
-import java.time.Instant
 
 class HeartTrace {
     var rows = 0
@@ -20,6 +19,14 @@ class HeartTrace {
     var raw = ""
     var suppressed = 0
     fun describe() = "HEART_RATE · $stage\n页数 $pages · 原始记录 $rows · 序列点 $series · 单点 $single · 缺字段 $missing · 空页 $empty · 排除来源 $suppressed\n$raw"
+}
+
+internal interface SyncSource {
+    suspend fun requireRead(type: Metric)
+    suspend fun steps(window: Window): Snapshot?
+    suspend fun activity(type: Metric, window: Window, totals: Totals): List<Candidate>
+    suspend fun read(type: Metric, sourceRange: Window, targetWindow: Window,
+                     trace: HeartTrace? = null, totals: Totals, local: Boolean = false): List<Candidate>
 }
 
 class Samsung(private val context: Context) {
@@ -39,39 +46,73 @@ class Samsung(private val context: Context) {
         if (keys.isNotEmpty()) store.requestPermissions(keys, activity)
     }
 
+    internal fun session(): SyncSource = object : SyncSource {
+        private val rawCache = mutableMapOf<Pair<DataType, Window>, List<HealthDataPoint>>()
+        override suspend fun requireRead(type: Metric) = this@Samsung.requireRead(type)
+        override suspend fun steps(window: Window) = this@Samsung.steps(window)
+        override suspend fun activity(type: Metric, window: Window, totals: Totals) =
+            this@Samsung.activity(type, window, totals)
+        override suspend fun read(type: Metric, sourceRange: Window, targetWindow: Window,
+                                  trace: HeartTrace?, totals: Totals, local: Boolean): List<Candidate> {
+            val raw = if (!local && trace == null) {
+                rawCache.getOrPut(type.source to sourceRange) { points(type, sourceRange, null, false) }
+            } else {
+                points(type, sourceRange, trace, local)
+            }
+            return convert(type, raw, targetWindow, trace, totals)
+        }
+    }
+
     suspend fun steps(window: Window): Snapshot? {
         val day = Day(window.date, SHANGHAI)
-        val request = DataType.StepsType.TOTAL.requestBuilder
-            .setSourceFilter(AggregateSourceFilter.fromPlatform())
-            .setLocalTimeFilterWithGroup(window.localFilter(), LocalTimeGroup.of(LocalTimeGroupUnit.HOURLY, 1))
-            .setOrdering(Ordering.ASC).build()
-        val result = store.aggregateData(request)
-        ensure(result.pageToken.isNullOrEmpty(), "SH_PARTIAL", "三星步数分页不完整，停止写入。")
-        val slots = result.dataList.mapNotNull { point ->
-            val count = point.value ?: return@mapNotNull null
-            Slot(point.startTime, minOf(point.endTime, window.end), count)
-        }
+        val slots = mutableListOf<Slot>()
+        val seen = mutableSetOf<String>()
+        var token: String? = null
+        do {
+            val builder = DataType.StepsType.TOTAL.requestBuilder
+                .setSourceFilter(AggregateSourceFilter.fromPlatform())
+                .setLocalTimeFilterWithGroup(window.localFilter(), LocalTimeGroup.of(LocalTimeGroupUnit.HOURLY, 1))
+                .setOrdering(Ordering.ASC)
+            token?.let { builder.setPageToken(it) }
+            val result = store.aggregateData(builder.build())
+            result.dataList.forEach { point ->
+                val count = point.value ?: return@forEach
+                slots += Slot(point.startTime, minOf(point.endTime, window.end), count)
+            }
+            token = result.pageToken?.takeIf { it.isNotBlank() }
+            if (token != null) ensure(seen.add(token), "SH_PAGE_LOOP", "三星返回重复分页令牌。")
+        } while (token != null)
         return if (slots.isEmpty()) null else validate(day, window.end, slots)
     }
 
     private fun Window.localFilter() = LocalTimeFilter.of(start.atZone(SHANGHAI).toLocalDateTime(),
         end.atZone(SHANGHAI).toLocalDateTime(), true, false)
 
-    suspend fun activity(type: Metric, window: Window): List<Candidate> {
+    suspend fun activity(type: Metric, window: Window, totals: Totals = Totals()): List<Candidate> {
         val op = if (type == Metric.ACTIVE) DataType.ActivitySummaryType.TOTAL_ACTIVE_CALORIES_BURNED
             else DataType.ActivitySummaryType.TOTAL_DISTANCE
-        val request = op.requestBuilder
-            .setLocalTimeFilterWithGroup(window.localFilter(), LocalTimeGroup.of(LocalTimeGroupUnit.HOURLY, 1))
-            .setOrdering(Ordering.ASC).build()
-        val response = store.aggregateData(request)
-        ensure(response.pageToken.isNullOrEmpty(), "SH_PARTIAL", "活动聚合结果不完整。")
-        return response.dataList.mapNotNull {
-            val value = it.value?.toDouble() ?: return@mapNotNull null
-            if (value == 0.0) return@mapNotNull null
-            val end = minOf(window.end, it.endTime)
-            ensure(it.startTime in window && it.startTime < end && value > 0, "SH_RANGE", "活动区间异常。")
-            activityItem(type, it.startTime, end, value)
-        }
+        val items = linkedMapOf<String, Candidate>()
+        val seen = mutableSetOf<String>()
+        var token: String? = null
+        do {
+            val builder = op.requestBuilder
+                .setLocalTimeFilterWithGroup(window.localFilter(), LocalTimeGroup.of(LocalTimeGroupUnit.HOURLY, 1))
+                .setOrdering(Ordering.ASC)
+            token?.let { builder.setPageToken(it) }
+            val response = store.aggregateData(builder.build())
+            response.dataList.forEach { point ->
+                val value = point.value?.toDouble() ?: return@forEach
+                if (!value.isFinite() || value < 0.0) { totals.invalid++; return@forEach }
+                if (value == 0.0) return@forEach
+                val end = minOf(window.end, point.endTime)
+                ensure(point.startTime in window && point.startTime < end, "SH_RANGE", "活动区间异常。")
+                val item = activityItem(type, point.startTime, end, value)
+                items[item.id] = item
+            }
+            token = response.pageToken?.takeIf { it.isNotBlank() }
+            if (token != null) ensure(seen.add(token), "SH_PAGE_LOOP", "三星返回重复分页令牌。")
+        } while (token != null)
+        return items.values.toList()
     }
 
     private fun builder(type: Metric) = when (type) {
@@ -85,32 +126,37 @@ class Samsung(private val context: Context) {
         else -> error("Aggregate only")
     }
 
-    suspend fun points(type: Metric, window: Window, trace: HeartTrace, local: Boolean = false): List<HealthDataPoint> {
+    suspend fun points(type: Metric, window: Window, trace: HeartTrace? = null, local: Boolean = false): List<HealthDataPoint> {
         val result = mutableListOf<HealthDataPoint>()
         val seen = mutableSetOf<String>()
         var token: String? = null
+        val label = if (type == Metric.HEART) "HEART_RATE" else type.name
         do {
             val mode = if (local) "LocalTimeFilter" else "InstantTimeFilter"
-            trace.stage = "readData · ${window.date} 起 · $mode"
+            trace?.stage = "readData · ${window.date} 起 · $mode"
             val builder = builder(type).setOrdering(Ordering.ASC).setPageSize(100)
             if (local) builder.setLocalTimeFilter(window.localFilter())
             else builder.setInstantTimeFilter(InstantTimeFilter.of(window.start, window.end, true, false))
             token?.let { builder.setPageToken(it) }
             val response = store.readData(builder.build())
-            trace.pages++
+            trace?.let { it.pages++ }
             if (response.dataList.isEmpty()) {
-                trace.empty++
-                trace.raw = "readData(HEART_RATE, $mode, ${window.start} … ${window.end}) → dataList=[], pageToken=" +
-                    (if (response.pageToken == null) "null" else "存在") + "；SDK 未抛异常"
+                trace?.let {
+                    it.empty++
+                    it.raw = "readData($label, $mode, ${window.start} … ${window.end}) → dataList=[], pageToken=" +
+                        (if (response.pageToken == null) "null" else "存在") + "；SDK 未抛异常"
+                }
             }
-            trace.rows += response.dataList.size
+            trace?.let { it.rows += response.dataList.size }
             result.addAll(response.dataList)
             token = response.pageToken?.takeIf { it.isNotBlank() }
             if (token != null) ensure(seen.add(token), "SH_PAGE_LOOP", "三星返回重复分页令牌。")
         } while (token != null)
-        trace.stage = "解析字段"
+        trace?.stage = "解析字段"
         val excluded = setOf(context.packageName, "com.google.android.apps.healthdata")
-        return result.filter { it.dataSource?.appId !in excluded }.also { trace.suppressed += result.size - it.size }
+        return result.filter { it.dataSource?.appId !in excluded }.also {
+            trace?.let { t -> t.suppressed += result.size - it.size }
+        }
     }
 }
 

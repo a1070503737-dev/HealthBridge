@@ -73,20 +73,12 @@ class StepsTest {
         assertThrows(Problem::class.java) { verify(emptyList(), emptyList()) }
     }
 
-    @Test fun overnightSleepKeepsExactDuration() {
-        val start = day.start.minusSeconds(3600)
-        val end = day.start.plusSeconds(7 * 3600)
-        assertEquals(listOf(start to day.start, day.start to end), splitByDay(start, end, day.zone))
-    }
-
-    @Test fun springAndFallHaveDifferentDayLengths() {
+    @Test fun dstClockTransitionsAreRejected() {
+        day.checkClock()
         val zone = ZoneId.of("America/New_York")
         for ((date, hours) in mapOf("2026-03-08" to 23L, "2026-11-01" to 25L)) {
             val d = Day(LocalDate.parse(date), zone)
-            val parts = splitByDay(d.start.minusSeconds(600), d.end.plusSeconds(600), zone)
-            assertEquals(3, parts.size)
-            assertEquals(hours, Duration.between(parts[1].first, parts[1].second).toHours())
-            assertEquals(hours * 3600 + 1200, parts.sumOf { Duration.between(it.first, it.second).seconds })
+            assertEquals(hours, Duration.between(d.start, d.end).toHours())
             assertThrows(Problem::class.java) { d.checkClock() }
         }
     }

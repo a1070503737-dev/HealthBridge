@@ -21,23 +21,99 @@ fun activityItem(type: Metric, start: Instant, end: Instant, amount: Double) =
         else DistanceRecord(start, start.offset, end, end.offset, Length.meters(amount), meta)
     }
 
-fun convert(type: Metric, raw: List<HealthDataPoint>, window: Window, trace: HeartTrace,
+internal fun validHeartRate(value: Float) = value.isFinite() && value in 1f..300f
+internal fun validPercent(value: Float) = value.isFinite() && value > 0f && value <= 100f
+internal fun validWeightKg(value: Float) = value.isFinite() && value > 0f && value <= 1000f
+internal fun validBmrKcal(value: Number) = value.toDouble().let { it.isFinite() && it > 0.0 && it <= 10_000.0 }
+internal fun validBloodPressure(systolic: Float, diastolic: Float) =
+    systolic.isFinite() && diastolic.isFinite() && systolic in 20f..200f && diastolic in 10f..180f
+internal fun validGlucoseMmol(value: Float) = value.isFinite() && value > 0f && value <= 50f
+
+internal fun sanitizeSleepStages(
+    start: Instant,
+    end: Instant,
+    rawStages: List<SleepSessionRecord.Stage>
+): Pair<List<SleepSessionRecord.Stage>, Int> {
+    var dropped = 0
+    val kept = rawStages.sortedBy { it.startTime }.mapNotNull { stage ->
+        val s = maxOf(start, stage.startTime)
+        val e = minOf(end, stage.endTime)
+        if (s < e) SleepSessionRecord.Stage(s, e, stage.stage)
+        else { dropped++; null }
+    }
+    return kept to dropped
+}
+
+internal fun dedupSeriesCandidates(
+    type: String,
+    points: List<Triple<String, Instant, Float>>,
+    window: Window,
+    valid: (Float) -> Boolean,
+    totals: Totals,
+    make: (Instant, Float, Metadata) -> Record
+): List<Candidate> {
+    val dedup = linkedMapOf<String, Candidate>()
+    for ((key, time, value) in points) {
+        if (time !in window) continue
+        if (!valid(value)) { totals.invalid++; continue }
+        val id = stableId(type, key)
+        dedup[id] = Candidate(id) { make(time, value, it) }
+    }
+    return dedup.values.toList()
+}
+
+fun convert(type: Metric, raw: List<HealthDataPoint>, window: Window, trace: HeartTrace? = null,
             totals: Totals): List<Candidate> {
     if (type == Metric.HEART) return heartItems(raw, window, trace, totals)
-    val items = mutableListOf<Candidate>()
-    for (p in raw) {
+    val ordered = raw.sortedBy { it.updateTime }
+    if (type == Metric.OXYGEN) {
+        val entries = buildList {
+            for (p in ordered) {
+                val source = p.uid.takeIf { it.isNotBlank() } ?: p.startTime.toString()
+                val series = p.getValue(BloodOxygenType.SERIES_DATA).orEmpty()
+                if (series.isEmpty()) {
+                    p.getValue(BloodOxygenType.OXYGEN_SATURATION)?.let { add(Triple(source, p.startTime, it)) }
+                } else {
+                    series.forEach { add(Triple("$source#${it.startTime}", it.startTime, it.oxygenSaturation)) }
+                }
+            }
+        }
+        return dedupSeriesCandidates(type.name, entries, window, ::validPercent, totals) { time, percent, meta ->
+            OxygenSaturationRecord(time, time.offset, Percentage(percent.toDouble()), meta)
+        }
+    }
+    if (type == Metric.GLUCOSE) {
+        val entries = buildList {
+            for (p in ordered) {
+                val source = p.uid.takeIf { it.isNotBlank() } ?: p.startTime.toString()
+                val series = p.getValue(BloodGlucoseType.SERIES_DATA).orEmpty()
+                if (series.isEmpty()) {
+                    p.getValue(BloodGlucoseType.GLUCOSE_LEVEL)?.let { add(Triple(source, p.startTime, it)) }
+                } else {
+                    series.forEach { add(Triple("$source#${it.timestamp}", it.timestamp, it.glucose)) }
+                }
+            }
+        }
+        return dedupSeriesCandidates(type.name, entries, window, ::validGlucoseMmol, totals) { time, value, meta ->
+            BloodGlucoseRecord(time, time.offset, meta, BloodGlucose.millimolesPerLiter(value.toDouble()))
+        }
+    }
+    val items = linkedMapOf<String, Candidate>()
+    for (p in ordered) {
         val t = p.startTime
         val source = p.uid.takeIf { it.isNotBlank() } ?: t.toString()
-        fun add(suffix: String = "", make: (Metadata) -> Record) {
-            items += Candidate(stableId(type.name, source + suffix), make)
+        fun put(suffix: String = "", make: (Metadata) -> Record) {
+            val id = stableId(type.name, source + suffix)
+            items[id] = Candidate(id, make)
         }
         when (type) {
             Metric.SLEEP -> if (t in window) {
                 val sessions = p.getValue(SleepType.SESSIONS).orEmpty()
                 val end = p.endTime ?: sessions.maxOfOrNull { it.endTime }
-                    ?: throw Problem("SLEEP_END", "缺少睡眠结束时间。")
-                val stages = sessions.flatMap { it.stages.orEmpty() }.sortedBy { it.startTime }.map {
-                    SleepSessionRecord.Stage(it.startTime, it.endTime, when (it.stage) {
+                if (end == null || t >= end) { totals.invalid++; continue }
+                val rawStages = sessions.flatMap { it.stages.orEmpty() }.mapNotNull {
+                    if (it.startTime >= it.endTime) { totals.invalid++; null }
+                    else SleepSessionRecord.Stage(it.startTime, it.endTime, when (it.stage) {
                         SleepType.StageType.AWAKE -> SleepSessionRecord.STAGE_TYPE_AWAKE
                         SleepType.StageType.LIGHT -> SleepSessionRecord.STAGE_TYPE_LIGHT
                         SleepType.StageType.DEEP -> SleepSessionRecord.STAGE_TYPE_DEEP
@@ -45,78 +121,72 @@ fun convert(type: Metric, raw: List<HealthDataPoint>, window: Window, trace: Hea
                         else -> SleepSessionRecord.STAGE_TYPE_UNKNOWN
                     })
                 }
+                val (stages, dropped) = sanitizeSleepStages(t, end, rawStages)
+                totals.invalid += dropped
                 totals.points += stages.size
-                add { SleepSessionRecord(t, t.offset, end, end.offset, it, stages = stages) }
+                put { SleepSessionRecord(t, t.offset, end, end.offset, it, stages = stages) }
             }
-            Metric.EXERCISE -> if (t in window) {
+            Metric.EXERCISE -> {
                 val sessions = p.getValue(ExerciseType.SESSIONS).orEmpty()
                 fun session(i: Int, start: Instant, end: Instant, name: String) {
+                    if (start !in window) return
+                    if (start >= end) { totals.invalid++; return }
                     val code = exerciseCode(name)
-                    add("#$i") { ExerciseSessionRecord(start, start.offset, end, end.offset, it, code,
+                    put("#$i") { ExerciseSessionRecord(start, start.offset, end, end.offset, it, code,
                         title = name.takeIf { code == ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT }) }
                 }
                 if (sessions.isEmpty()) {
-                    val end = p.endTime ?: throw Problem("EXERCISE_END", "运动缺少结束时间。")
-                    session(0, t, end, p.getValue(ExerciseType.EXERCISE_TYPE)?.name ?: "OTHER")
+                    if (t in window) {
+                        val end = p.endTime
+                        if (end == null || t >= end) totals.invalid++
+                        else session(0, t, end, p.getValue(ExerciseType.EXERCISE_TYPE)?.name ?: "OTHER")
+                    }
                 } else sessions.forEachIndexed { i, s -> session(i, s.startTime, s.endTime, s.exerciseType.name) }
-            }
-            Metric.OXYGEN -> {
-                val series = p.getValue(BloodOxygenType.SERIES_DATA).orEmpty()
-                fun oxygen(time: Instant, percent: Float, suffix: String) {
-                    if (time in window) add(suffix) { OxygenSaturationRecord(time, time.offset, Percentage(percent.toDouble()), it) }
-                }
-                if (series.isEmpty()) p.getValue(BloodOxygenType.OXYGEN_SATURATION)?.let { oxygen(t, it, "") }
-                else series.forEach { oxygen(it.startTime, it.oxygenSaturation, "#${it.startTime}") }
-            }
-            Metric.GLUCOSE -> {
-                val series = p.getValue(BloodGlucoseType.SERIES_DATA).orEmpty()
-                fun glucose(time: Instant, value: Float, suffix: String) {
-                    if (time in window) add(suffix) { BloodGlucoseRecord(time, time.offset, it,
-                        BloodGlucose.millimolesPerLiter(value.toDouble())) }
-                }
-                if (series.isEmpty()) p.getValue(BloodGlucoseType.GLUCOSE_LEVEL)?.let { glucose(t, it, "") }
-                else series.forEach { glucose(it.timestamp, it.glucose, "#${it.timestamp}") }
             }
             Metric.PRESSURE -> if (t in window) {
                 val sys = p.getValue(BloodPressureType.SYSTOLIC)
                 val dia = p.getValue(BloodPressureType.DIASTOLIC)
-                if (sys != null && dia != null) add { BloodPressureRecord(t, t.offset, it,
-                    Pressure.millimetersOfMercury(sys.toDouble()), Pressure.millimetersOfMercury(dia.toDouble())) }
-                else totals.invalid++
+                if (sys != null && dia != null && validBloodPressure(sys, dia)) put {
+                    BloodPressureRecord(t, t.offset, it,
+                        Pressure.millimetersOfMercury(sys.toDouble()), Pressure.millimetersOfMercury(dia.toDouble()))
+                } else totals.invalid++
             }
             Metric.WEIGHT -> if (t in window) p.getValue(BodyCompositionType.WEIGHT)?.let { kg ->
-                add { WeightRecord(t, t.offset, Mass.kilograms(kg.toDouble()), it) }
+                if (validWeightKg(kg)) put { WeightRecord(t, t.offset, Mass.kilograms(kg.toDouble()), it) }
+                else totals.invalid++
             }
             Metric.FAT -> if (t in window) p.getValue(BodyCompositionType.BODY_FAT)?.let { percent ->
-                add { BodyFatRecord(t, t.offset, Percentage(percent.toDouble()), it) }
+                if (validPercent(percent)) put { BodyFatRecord(t, t.offset, Percentage(percent.toDouble()), it) }
+                else totals.invalid++
             }
             Metric.BMR -> if (t in window) p.getValue(BodyCompositionType.BASAL_METABOLIC_RATE)?.let { kcal ->
-                add { BasalMetabolicRateRecord(t, t.offset, Power.kilocaloriesPerDay(kcal.toDouble()), it) }
+                if (validBmrKcal(kcal)) put { BasalMetabolicRateRecord(t, t.offset, Power.kilocaloriesPerDay(kcal.toDouble()), it) }
+                else totals.invalid++
             }
             else -> error("Use aggregate API")
         }
     }
-    return items
+    return items.values.toList()
 }
 
 // The sample timestamp is the Samsung measurement time, never the sync clock.
 // Hour keys remain stable as additional samples arrive and when Samsung re-batches its series.
-private fun heartItems(raw: List<HealthDataPoint>, window: Window, trace: HeartTrace, totals: Totals): List<Candidate> {
+private fun heartItems(raw: List<HealthDataPoint>, window: Window, trace: HeartTrace?, totals: Totals): List<Candidate> {
     val samples = sortedMapOf<Instant, Long>()
     fun collect(t: Instant, value: Float) {
         if (t !in window) return
-        if (!value.isFinite() || value !in 1f..300f) { totals.invalid++; return }
+        if (!validHeartRate(value)) { totals.invalid++; return }
         samples[t] = value.roundToLong()
     }
     for (p in raw.sortedBy { it.updateTime }) {
         val series = p.getValue(HeartRateType.SERIES_DATA).orEmpty()
         if (series.isNotEmpty()) {
-            trace.series += series.size
+            trace?.let { it.series += series.size }
             for (sample in series) collect(sample.startTime, sample.heartRate)
         } else {
             val single = p.getValue(HeartRateType.HEART_RATE)
-            if (single != null) { trace.single++; collect(p.startTime, single) }
-            else { trace.missing++; trace.raw = "SERIES_DATA=[] / HEART_RATE=null" }
+            if (single != null) { trace?.let { it.single++ }; collect(p.startTime, single) }
+            else { trace?.let { it.missing++; it.raw = "SERIES_DATA=[] / HEART_RATE=null" } }
         }
     }
     totals.points += samples.size

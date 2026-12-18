@@ -1,37 +1,37 @@
-# 健康桥 0.3.1 验证报告
+# 健康桥 0.3.2 验证报告
 
 ## 已执行的检查
 
 | 检查 | 实际结果 |
 | --- | --- |
-| 构建 | Linux x86_64，Corretto 21，Gradle 8.14.3，AGP 8.13.2，Kotlin 2.3.10，KSP 2.3.16，Android SDK 36，minSdk 29 |
+| 构建 | Linux x86_64，OpenJDK 21，Gradle 8.14.3，AGP 8.13.2，Kotlin 2.3.10，KSP 2.3.16，Android SDK 36，minSdk 29 |
 | 依赖 | 官方 Samsung Health Data SDK 1.1.0，AndroidX Health Connect 1.1.0，Room 2.8.5，WorkManager 2.11.2 |
-| 最终命令 | `gradle --offline --console=plain testDebugUnitTest assembleDebug lintDebug`，BUILD SUCCESSFUL |
-| JVM | StepsTest 11 项、SyncTest 12 项和 DashboardTest 6 项，合计 29 项，0 失败、0 错误、0 跳过 |
+| 最终命令 | `./gradlew --console=plain testDebugUnitTest assembleDebug lintDebug`（另已验证 `assembleRelease` R8 混淆构建），BUILD SUCCESSFUL |
+| JVM | StepsTest 10 项、SyncTest 18 项和 DashboardTest 8 项，合计 36 项，0 失败、0 错误、0 跳过 |
 | SQLite | 从 Room v1 JSON 建库，执行应用内迁移 SQL，再与 v2 表结构比对，旧映射和事件保留。未在 Android 设备打开数据库 |
-| Android Lint | 0 错误、7 条依赖更新提示 |
-| APK | com.personal.healthbridge，versionCode 4，Debug，35,545,284 字节。签名、zipalign、压缩包、DEX 检查通过，证书与上次交付相同 |
+| Android Lint | 0 错误、0 代码/资源警告（仅 7 条依赖更新提示） |
+| APK | com.personal.healthbridge，versionCode 5，Debug，35,630,194 字节。apksigner 签名、zipalign 检查通过（使用新构建环境 Debug 证书） |
 | 权限 | 12 项读写及历史、后台读取已声明，最终 APK 无 INTERNET |
 | 设备 | 当前 ADB 未发现授权真机，未调用真实设备的三星服务及 Health Connect |
 
-APK SHA-256 为 `40dfd454962ce42471c8f98a0a66d8f2a33b192f1675064f6b13b272d3d05d3c`。Debug 证书 SHA-256 为 `52ea3d0d552eed1eb2c37bd8ec552281bf97e211a89c20d3b72e17196cd1b056`。未构建正式发布签名版。
+APK SHA-256 为 `ba07e3d2ddc627b7fb386c1ca84e0c506e395e69bf111a21855de8fecce23685`。Debug 证书 SHA-256 为 `35f8a57f813c632d1b2d8828384efc6550d825c84859f764facbd0a4860b0002`。未构建正式发布签名版（已补充 R8 混淆配置并验证 `assembleRelease`）。
 
-## 界面验证
+## 0.3.2 改动与验证范围
 
-本版调整悬浮导航、页面背景、卡片与核对汇总的外观。未改数据读写、授权或去重逻辑。以上 JVM 测试不涉及安卓界面渲染。真机待检查浅色和深色下的对比度、导航模糊与滑动动画、大字体下的布局、滚动到底时的内容遮挡及截图。
+本版完成全量审查与优化：补齐三星聚合分页与同源缓存、全指标值域校验/睡眠分期裁剪/血氧血糖去重、跨窗口写后回读边界与全天步数 `SOURCE_GAP` 检测、单点脏数据检查点推进及后台同步状态联动；补全 50 种运动中文名、修复悬浮玻璃模糊滚动刷新与看板重复拉取/闪烁、迁至 `LazyColumn` Edge-to-Edge 布局并补齐深色启动主题与自适应图标。以上 JVM 测试不涉及安卓真机渲染与真实三星/HC 服务调用。
 
 ## 看板验证
 
-DashboardTest 覆盖 12 项汇总与单位、空数据、状态分类、上海时区零点边界、跨夜分期、心率时间排序与小时均值、体重体脂去重。读取结果只用于界面，不参与同步写入。Room 仍为 v2。应用源码中已无 FLAG_SECURE 设置。
+DashboardTest 覆盖 12 项汇总与单位、空数据、状态分类、上海时区零点边界、跨夜分期、心率时间排序与小时均值、体重体脂去重与全部映射运动中文名。读取结果只用于界面，不参与同步写入。Room 仍为 v2。应用源码中已无 FLAG_SECURE 设置。
 
 以下项目需真机执行，尚未通过设备验收。
 
-1. 覆盖安装后检查权限、所选指标和旧映射，确认在首页、详情和设置均能截图，验证深色模式和系统动态色。
+1. 覆盖/重新安装后检查权限、所选指标和旧映射，确认在首页、详情和设置均能截图，验证深色模式（含冷启动无闪白）、系统动态色与自适应图标。
 2. 依次点状态数字，比对卡片名称和「同步记录」。关闭一个指标，检查总数相应减少。独立心率诊断不能多算一项。
-3. 选有历史数据的日期，核对心率、睡眠、活动和身体测量。来回切换日期和刷新，确认 Health Connect 没有新增写入，空白日期无虚构零值。
-4. 验证取消读取权限、同步失败、后台同步完成和跨零点后显示，确定状态和所选日数据没有混淆。
+3. 选有历史数据的日期，核对心率、睡眠、活动、运动中文名和身体测量。来回切换日期和刷新，确认 Health Connect 没有新增写入，空白日期无虚构零值。
+4. 验证取消读取权限、同步失败、后台同步进行中状态展示与跨零点后显示，确定状态和所选日数据没有混淆。
 
-## 0.3.1 逐项真机状态
+## 0.3.2 逐项真机状态
 
 | 数据 | 真机证据 | 验收标准 |
 | --- | --- | --- |

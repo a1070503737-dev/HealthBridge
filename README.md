@@ -2,9 +2,13 @@
 
 # HealthLink
 
-国行三星健康 → HealthLink → Health Connect。个人开发项目 **0.8.3**，包名 `com.personal.healthbridge`。同步与看板在手机本地运行，不反向写入。AI 分析和版本更新是可选联网功能。
+国行三星健康 → HealthLink → Health Connect。个人开发项目 **0.8.4**，包名 `com.personal.healthbridge`。同步与看板在手机本地运行，不反向写入。AI 分析和版本更新是可选联网功能。
 
 [安装与权限](docs/INSTALL.md) · [构建、真机状态及去重验证](docs/TESTING.md)
+
+## 0.8.4 睡眠时长显示
+
+看板和详情直接显示「7 小时 30 分钟」「8 小时」或「35 分钟」。统计页使用紧凑格式时只显示数字和冒号。睡眠仍按醒来日统计，保留会话中的清醒时间。
 
 ## 0.8.3 自定义健康卡片顺序
 

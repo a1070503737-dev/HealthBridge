@@ -48,11 +48,43 @@ class DashboardTest {
             SleepSessionRecord.Stage(t, later, SleepSessionRecord.STAGE_TYPE_AWAKE))
         val data = listOf(SleepSessionRecord(a, z, later, z, meta, stages = stages))
         val result = summarize(Metric.SLEEP, day, data)
-        assertEquals("2:00", result.value)
+        assertEquals("2 小时", result.value)
+        assertEquals("", result.unit)
         assertTrue("深睡" to "1 小时 0 分" in result.details)
         assertTrue("清醒" to "1 小时 0 分" in result.details)
         assertFalse(result.details.any { it.first == "浅睡" })
         assertEquals("—", summarize(Metric.SLEEP, day.date.minusDays(1).dayRange(), data).value)
+    }
+
+    @Test fun sleepLabelUsesEachUnitOnceWithoutAClockSuffix() {
+        val start = t.minusSeconds(2 * 3600)
+        val end = t.plusSeconds(5 * 3600 + 24 * 60 + 50)
+        val record = SleepSessionRecord(start, z, end, z, meta)
+        val result = summarize(Metric.SLEEP, day, listOf(record))
+        assertEquals("7 小时 24 分钟", result.value)
+        assertTrue(result.unit.isEmpty())
+        assertEquals("含清醒 · 1 段", result.caption)
+        assertTrue("会话总时长" to "7 小时 24 分" in result.details)
+    }
+
+    @Test fun shortSleepAndMultipleSessionsKeepTheirExistingDuration() {
+        fun session(start: Long, seconds: Long) =
+            SleepSessionRecord(t.plusSeconds(start), z, t.plusSeconds(start + seconds), z, meta)
+        val nap = session(0, 35 * 60)
+        assertEquals("35 分钟", summarize(Metric.SLEEP, day, listOf(nap)).value)
+        assertEquals("45 秒", summarize(Metric.SLEEP, day, listOf(session(0, 45))).value)
+        val two = summarize(Metric.SLEEP, day, listOf(nap, session(3600, 31 * 60)))
+        assertEquals("1 小时 6 分钟", two.value)
+        assertEquals("含清醒 · 2 段", two.caption)
+        assertEquals("—", summarize(Metric.SLEEP, day, emptyList()).value)
+    }
+
+    @Test fun sleepGoalsUseEitherWordsOrACompactClockWithoutTrailingUnits() {
+        val kind = ActivityGoalKind.SLEEP
+        assertEquals("7 小时 30 分钟", formatGoalValue(kind, 450.0))
+        assertEquals("7:30", formatGoalValue(kind, 450.0, withUnit = false))
+        assertEquals("8 小时", formatGoalTarget(kind, 480))
+        assertEquals("30 分钟", formatGoalValue(ActivityGoalKind.EXERCISE, 30.0))
     }
 
     @Test fun identicalScaleValuesCollapseButDifferentTimesAreKept() {

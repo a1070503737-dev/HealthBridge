@@ -128,7 +128,7 @@ internal fun DailyScoreBreakdownCard(
                         Text(item.kind.label, style = fonts.titleSmall, fontWeight = FontWeight.SemiBold)
                         val detail = if (item.permissionMissing) "缺少 Health Connect 读取权限"
                         else "${formatGoalValue(item.kind, item.actual)} / 目标 ${
-                            if (item.kind == ActivityGoalKind.SLEEP) formatMinutesHM(item.target.toDouble(), compact = true)
+                            if (item.kind == ActivityGoalKind.SLEEP) formatGoalTarget(item.kind, item.target)
                             else "${fmtNumber(item.target, "#,##0")} ${item.kind.unit}"
                         }"
                         Text(
@@ -603,7 +603,7 @@ internal fun GoalSettingsSheet(
                                             onClick = { draft = draft.withTarget(kind, preset) },
                                             label = {
                                                 Text(
-                                                    if (kind == ActivityGoalKind.SLEEP) formatMinutesHM(preset.toDouble(), compact = true) + "h"
+                                                    if (kind == ActivityGoalKind.SLEEP) formatGoalTarget(kind, preset)
                                                     else fmtNumber(preset, "#,##0")
                                                 )
                                             }

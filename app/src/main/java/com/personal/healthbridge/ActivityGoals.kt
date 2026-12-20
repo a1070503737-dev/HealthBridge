@@ -773,6 +773,16 @@ internal fun fmtNumber(value: Number, pattern: String = "#,##0"): String =
         DecimalFormat(pattern, DecimalFormatSymbols.getInstance(Locale.CHINA))
     }.format(value)
 
+internal fun sleepDurationLabel(totalMinutes: Long): String {
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return when {
+        hours == 0L -> "$minutes 分钟"
+        minutes == 0L -> "$hours 小时"
+        else -> "$hours 小时 $minutes 分钟"
+    }
+}
+
 internal fun formatMinutesHM(minutes: Double, compact: Boolean = false): String {
     val total = minutes.roundToInt().coerceAtLeast(0)
     val h = total / 60
@@ -790,14 +800,14 @@ internal fun formatGoalTarget(kind: ActivityGoalKind, target: Int): String = whe
     ActivityGoalKind.STEPS -> "${fmtNumber(target, "#,##0")} 步"
     ActivityGoalKind.ACTIVE -> "${fmtNumber(target, "#,##0")} 千卡"
     ActivityGoalKind.EXERCISE -> "$target 分钟"
-    ActivityGoalKind.SLEEP -> formatMinutesHM(target.toDouble())
+    ActivityGoalKind.SLEEP -> sleepDurationLabel(target.toLong())
 }
 
 internal fun formatGoalValue(kind: ActivityGoalKind, value: Double, withUnit: Boolean = true): String = when (kind) {
     ActivityGoalKind.STEPS -> fmtNumber(value.roundToInt(), "#,##0") + if (withUnit) " 步" else ""
     ActivityGoalKind.ACTIVE -> fmtNumber(value.roundToInt(), "#,##0") + if (withUnit) " 千卡" else ""
     ActivityGoalKind.EXERCISE -> "${value.roundToInt()}" + if (withUnit) " 分钟" else ""
-    ActivityGoalKind.SLEEP -> if (withUnit) formatMinutesHM(value, compact = true) + " 时" else formatMinutesHM(value, compact = true)
+    ActivityGoalKind.SLEEP -> if (withUnit) sleepDurationLabel(value.roundToInt().coerceAtLeast(0).toLong()) else formatMinutesHM(value, compact = true)
 }
 
 internal fun formatPercentDelta(current: Double?, previous: Double?): String? {

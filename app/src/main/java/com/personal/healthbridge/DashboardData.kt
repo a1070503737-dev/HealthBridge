@@ -106,8 +106,8 @@ private fun sleep(rows: List<SleepSessionRecord>): Reading {
             add(label to duration(ms))
         }
     }
-    return Reading("%d:%02d".format(Locale.CHINA, spans / 3600000, spans / 60000 % 60), "时:分",
-        "含清醒 · ${sessions.size} 段", lines)
+    val label = if (spans < 60_000) duration(spans) else sleepDurationLabel(spans / 60_000)
+    return Reading(label, caption = "含清醒 · ${sessions.size} 段", details = lines)
 }
 
 internal fun ExerciseSessionRecord.kind(allowTitle: Boolean = true) = when (exerciseType) {

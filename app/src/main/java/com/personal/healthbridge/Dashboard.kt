@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -161,7 +163,21 @@ private fun HourBars(hours: Map<Int, Double>, tint: Color, height: Int) {
 }
 
 @Composable
-private fun Value(reading: Reading) {
+private fun Value(metric: Metric, reading: Reading) {
+    if (metric == Metric.SLEEP && reading.value != "—") {
+        // Keep the duration as one readable phrase, including for screen readers.
+        val label = remember(reading.value) {
+            buildAnnotatedString {
+                append(reading.value)
+                val digits = SpanStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                for (number in Regex("[0-9]+").findAll(reading.value)) {
+                    addStyle(digits, number.range.first, number.range.last + 1)
+                }
+            }
+        }
+        Text(label, fontSize = 12.sp, lineHeight = 32.sp)
+        return
+    }
     FlowRow(verticalArrangement = Arrangement.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(reading.value, fontSize = 27.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold)
         if (reading.unit.isNotBlank()) Text(reading.unit, style = fonts.bodySmall,
@@ -179,7 +195,7 @@ internal fun MetricCard(metric: Metric, check: Check, reading: Reading, modifier
                 Text(metric.label, Modifier.weight(1f), style = fonts.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (check == Check.FAILED) Box(Modifier.size(7.dp).background(colors.error, CircleShape))
             }
-            Value(reading)
+            Value(metric, reading)
             if (reading.hourly.isNotEmpty()) HourBars(reading.hourly, metric.accent(), 25)
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -245,7 +261,7 @@ private fun MetricDetails(metric: Metric, date: LocalDate, reading: Reading, sta
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("$date  ·  上海时间", style = fonts.bodyMedium, color = colors.onSurfaceVariant)
-                    Value(reading)
+                    Value(metric, reading)
                     Text(reading.caption)
                     reading.error?.let { Text(it, color = colors.error) }
                 }

@@ -248,7 +248,7 @@ class ActivityGoalsTest {
         assertEquals(ActivityGoalKind.SLEEP.maxTarget, clean.sleepTargetMinutes)
         assertEquals(50, clean.passScore)
 
-        assertEquals("7 小时 30 分", formatGoalTarget(ActivityGoalKind.SLEEP, 450))
+        assertEquals("7 小时 30 分钟", formatGoalTarget(ActivityGoalKind.SLEEP, 450))
         assertEquals("8 小时", formatGoalTarget(ActivityGoalKind.SLEEP, 480))
         assertEquals("8,000 步", formatGoalTarget(ActivityGoalKind.STEPS, 8000))
         assertEquals("+25%", formatPercentDelta(500.0, 400.0))
